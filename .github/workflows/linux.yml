@@ -1,0 +1,45 @@
+name: Linux preview build
+
+on:
+  push:
+    paths:
+      - "linux/**"
+      - ".github/workflows/linux.yml"
+  pull_request:
+    paths:
+      - "linux/**"
+      - ".github/workflows/linux.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux-x86_64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux windowing dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libwayland-dev libssl-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: linux -> target
+      - name: Check Linux client
+        run: cargo check --manifest-path linux/Cargo.toml --locked
+      - name: Build Linux client
+        run: cargo build --manifest-path linux/Cargo.toml --release --locked
+      - name: Package preview binary
+        run: |
+          mkdir -p package
+          cp linux/target/release/capyos-linux package/capyos-linux
+          cp linux/README.md package/README.txt
+          tar -C package -czf CapyOS-linux-x86_64-preview.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CapyOS-linux-x86_64-preview
+          path: CapyOS-linux-x86_64-preview.tar.gz
+          if-no-files-found: error

@@ -1,0 +1,28 @@
+# CapyOS for Linux — native preview
+
+This is a native Linux app; it does not run the Windows executable through Wine.
+The current preview contains a local calculator and notes stored under the user's
+XDG data directory. It does not yet have feature parity with the Windows edition.
+
+## Build
+
+Install stable Rust and the Linux development libraries, then run:
+
+```sh
+sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libssl-dev pkg-config
+cargo build --manifest-path linux/Cargo.toml --release
+./linux/target/release/capyos-linux
+```
+
+The window uses eframe/winit and enables both X11 and Wayland backends. Ubuntu
+24.04 x86_64 is the CI build target. The app has not yet been packaged as an
+AppImage or Flatpak.
+
+## Feature status
+
+| Feature | Linux preview |
+| --- | --- |
+| Native desktop window | Implemented |
+| Calculator | Implemented; calculations stay local |
+| Notes | Implemented; stored locally |
+| Media controls, translation, clipboard history, screen recording, live wallpapers, global shortcut | Not ported yet |

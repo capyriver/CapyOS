@@ -1,0 +1,23 @@
+[package]
+name = "capyos-linux"
+version = "0.1.0"
+edition = "2024"
+description = "Native Linux companion for CapyOS"
+license = "MIT"
+
+[[bin]]
+name = "capyos-linux"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+dirs = "6"
+meval = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
