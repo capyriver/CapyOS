@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+<title id="title">CapyOS — Шағын арал. Үлкен мүмкіндік.</title><desc id="desc">Windows жүйесіне арналған CapyOS: музыка басқаруы бар арал интерфейсі</desc>
+<defs>
+  <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#10121b"/><stop offset=".58" stop-color="#171827"/><stop offset="1" stop-color="#272031"/></linearGradient>
+  <radialGradient id="glow"><stop stop-color="#e98355" stop-opacity=".37"/><stop offset="1" stop-color="#e98355" stop-opacity="0"/></radialGradient>
+  <linearGradient id="glass" x2="0" y2="1"><stop stop-color="#323441"/><stop offset="1" stop-color="#171820"/></linearGradient>
+  <filter id="blur"><feGaussianBlur stdDeviation="34"/></filter>
+  <style>.title{font:700 45px Inter,'Segoe UI','Noto Sans CJK SC',sans-serif;fill:#f4f3f5;letter-spacing:-1px}.sub{font:400 21px Inter,'Segoe UI','Noto Sans CJK SC',sans-serif;fill:#c3c4cf}.chip{font:600 10px Inter,'Segoe UI','Noto Sans CJK SC',sans-serif;fill:#f2b28f;letter-spacing:.7px}.tiny{font:600 12px Inter,'Segoe UI',sans-serif;fill:#aaaeba}.track{font:600 18px Inter,'Segoe UI',sans-serif;fill:#f3f2f5}.artist{font:400 12px Inter,'Segoe UI',sans-serif;fill:#a8a9b5}</style>
+</defs>
+<rect width="1200" height="360" rx="26" fill="url(#bg)"/><ellipse cx="900" cy="170" rx="250" ry="200" fill="url(#glow)" filter="url(#blur)"/>
+<circle cx="69" cy="64" r="17" fill="#20232d" stroke="#50515e"/><path d="M60 66c4-8 13-9 18-3M64 72c3 2 7 2 10-1" fill="none" stroke="#efa77f" stroke-width="2" stroke-linecap="round"/><circle cx="63" cy="62" r="1.5" fill="#f2efed"/><circle cx="74" cy="62" r="1.5" fill="#f2efed"/>
+<text x="100" y="78" class="title">Шағын арал.</text><text x="100" y="132" class="title">Үлкен мүмкіндік.</text><text x="64" y="205" class="sub">Windows жүйесіне арналған Dynamic Island</text><g transform="translate(64 288)"><rect width="146" height="32" rx="16" fill="#20232d" stroke="#414554"/><text x="73.0" y="21" text-anchor="middle" class="chip">ULTRA АШЫҚ</text></g><g transform="translate(226 288)"><rect width="98" height="32" rx="16" fill="#20232d" stroke="#414554"/><text x="49.0" y="21" text-anchor="middle" class="chip">ТЕГІН</text></g><g transform="translate(334 288)"><rect width="160" height="32" rx="16" fill="#20232d" stroke="#414554"/><text x="80.0" y="21" text-anchor="middle" class="chip">АШЫҚ КОД</text></g>
+<g transform="translate(688 45)"><rect width="450" height="270" rx="34" fill="#08090d" stroke="#5d5866" stroke-width="2"/><rect x="12" y="12" width="426" height="246" rx="25" fill="url(#glass)"/>
+  <rect x="35" y="31" width="380" height="78" rx="20" fill="#111219" stroke="#3b3b47"/>
+  <rect x="51" y="46" width="49" height="49" rx="13" fill="#d7754f"/><path d="M60 77l9-15 9 15zm18-1 6-10 7 10z" fill="#ffddaa" opacity=".9"/>
+  <text x="114" y="64" class="track">CapyOS</text><text x="114" y="84" class="artist">A little more room for your day</text>
+  <circle cx="343" cy="70" r="17" fill="#eceaf0"/><path d="M339 60v20l13-10z" fill="#22222a"/>
+  <rect x="35" y="128" width="380" height="48" rx="16" fill="#20212a" stroke="#41424e"/>
+  <g fill="none" stroke="#aeb0bc" stroke-width="2" stroke-linecap="round"><circle cx="73" cy="152" r="8"/><rect x="125" y="143" width="17" height="17" rx="4"/><path d="M181 145h16m-16 7h16m-16 7h10"/><circle cx="247" cy="152" r="8"/><rect x="289" y="144" width="16" height="16" rx="3"/><path d="M341 146h17m-17 6h17m-17 6h11"/></g>
+  <rect x="35" y="192" width="380" height="47" rx="15" fill="#171820"/><circle cx="62" cy="215" r="7" fill="#e98355"/><rect x="84" y="209" width="130" height="5" rx="3" fill="#dad6dc" opacity=".8"/><rect x="84" y="219" width="89" height="4" rx="2" fill="#777986"/><circle cx="387" cy="215" r="4" fill="#8f919d"/>
+</g></svg>
