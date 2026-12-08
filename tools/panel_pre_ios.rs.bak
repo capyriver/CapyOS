@@ -1,0 +1,893 @@
+//! The panel that opens from the island: header (clock, media card) and tabs, drawn with Direct2D into a
+//! per-pixel-alpha window. Immediate mode: every frame records its hit areas; hover eases per element.
+
+use std::collections::HashMap;
+use std::time::Instant;
+use windows::core::{w, Result, HSTRING};
+use windows::Foundation::Numerics::Matrix3x2;
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Graphics::Imaging::*;
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+pub const WM_PANEL: u32 = WM_APP + 40;
+const WM_MOUSELEAVE: u32 = 0x02A3;
+const PW: f32 = 760.0;
+const PH: f32 = 500.0;
+
+/// What the user did in the panel; main applies it.
+pub enum Act { Close, Prev, PlayPause, Next, Seek(i64), Lang(u32), Island(u32), WallOn(bool), WallMode(u32), EdgeMode(u32), EdgeColor(u32), Sys(usize), Volume(f32), Mute, Activate(isize), PlayTrack(String, String), OpenUrl(String), AiCmd(u8) }
+
+pub struct View {
+    pub tr_lang_init: usize,
+    pub title: String, pub artist: String, pub playing: bool, pub pos_ms: i64, pub dur_ms: i64,
+    pub accent: (f32, f32, f32), pub lang: u32, pub island_mode: u32, pub wall_on: bool, pub wall_mode: u32, pub edge_mode: u32, pub edge_color: u32,
+    pub volume: f32, pub muted: bool,
+}
+
+#[derive(Clone, Copy)] struct Spr { x: f32, v: f32 }
+impl Spr { fn step(&mut self, t: f32, dt: f32) -> bool { let a = (t - self.x) * 220.0 - self.v * 24.0; self.v += a * dt; self.x += self.v * dt; if (t - self.x).abs() < 0.002 && self.v.abs() < 0.01 { self.x = t; self.v = 0.0; false } else { true } } }
+
+pub struct Panel {
+    pub hwnd: HWND,
+    d2d: ID2D1Factory, rt: ID2D1DCRenderTarget, dw: IDWriteFactory, wic: IWICImagingFactory,
+    fonts: HashMap<(u32, bool), IDWriteTextFormat>,
+    cover_wic: Option<IWICBitmap>, cover_bmp: Option<ID2D1Bitmap>,
+    memdc: HDC, dib: HBITMAP, scale: f32,
+    open: Spr, pub shown: bool, tab: usize, tabx: Spr,
+    hits: Vec<(u32, D2D_RECT_F)>, hot: u32, press: u32, hv: HashMap<u32, f32>, mouse: (f32, f32), drag: u32,
+    last: Instant, pub animating: bool, alpha: f32, ox: f32, oy: f32,
+    pub view: View,
+    view_tr_lang: usize,
+    eds: [crate::editor::Editor; 4], focus: usize, layouts: HashMap<usize, (IDWriteTextLayout, f32, f32)>, blink: Instant,
+    tr_out: String, tr_from: String, tr_due: Option<Instant>, tr_busy: bool, tr_tx: std::sync::mpsc::Sender<(String, String)>, tr_rx: std::sync::mpsc::Receiver<(String, String)>,
+    note_due: Option<Instant>, pub clip: crate::clip::History, calc_hist: Vec<(String, String)>, flash: Option<(u32, Instant)>,
+    hsv: (f32, f32, f32), hsv_of: u32,
+    pub ai: Option<usize>, pub ai_failed: bool, ai_wic: [Option<IWICBitmap>; 2], ai_bmp: [Option<ID2D1Bitmap>; 2],
+    wins: Vec<crate::winlist::Win>, wins_at: Option<Instant>, s_music: bool, s_hits: Vec<crate::search::Hit>, s_busy: bool, s_gen: u32,
+    s_tx: std::sync::mpsc::Sender<(u32, Vec<crate::search::Hit>)>, s_rx: std::sync::mpsc::Receiver<(u32, Vec<crate::search::Hit>)>,
+}
+
+unsafe extern "system" fn panel_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match m {
+        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSELEAVE | WM_ACTIVATE | WM_CHAR | WM_KEYDOWN | WM_MOUSEWHEEL => {
+            if m == WM_MOUSEMOVE { let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }; let _ = TrackMouseEvent(&mut t); }
+            if m == WM_LBUTTONDOWN { let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(h); }
+            if m == WM_LBUTTONUP { let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture(); }
+            if let Ok(owner) = GetWindow(h, GW_OWNER) { let w = if m == WM_MOUSEWHEEL { (wp.0 >> 16) & 0xFFFF } else { wp.0 & 0xFFFF }; let _ = SendMessageW(owner, WM_PANEL, WPARAM(m as usize | w << 16), lp); }
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(h, m, wp, lp),
+    }
+}
+
+fn c(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F { D2D1_COLOR_F { r, g, b, a } }
+fn rc(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F { D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h } }
+fn hex(v: u32) -> (f32, f32, f32) { (((v >> 16) & 255) as f32 / 255.0, ((v >> 8) & 255) as f32 / 255.0, (v & 255) as f32 / 255.0) }
+
+const LANGS: [(&str, &str); 15] = [("English", "English"), ("Русский", "Russian"), ("中文", "Chinese"), ("Қазақша", "Kazakh"), ("Беларуская", "Belarusian"), ("Oʻzbekcha", "Uzbek"), ("Deutsch", "German"), ("Français", "French"), ("Español", "Spanish"), ("Italiano", "Italian"), ("Português", "Portuguese"), ("Türkçe", "Turkish"), ("Polski", "Polish"), ("日本語", "Japanese"), ("한국어", "Korean")];
+const TR_LANGS: [(&str, &str); 9] = [("", "AUTO"), ("ru", "RU"), ("en", "EN"), ("kk", "KK"), ("de", "DE"), ("fr", "FR"), ("es", "ES"), ("zh-CN", "ZH"), ("tr", "TR")];
+const CALC_KEYS: [&str; 20] = ["C", "(", ")", "÷", "7", "8", "9", "×", "4", "5", "6", "−", "1", "2", "3", "+", "0", ".", "⌫", "="];
+pub fn notes_path() -> std::path::PathBuf { let d = std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("NotchBar"); let _ = std::fs::create_dir_all(&d); d.join("notes.txt") }
+const AI_ICONS: [&[u8]; 2] = [include_bytes!("../../nb/src/icons/ai_claude.png"), include_bytes!("../../nb/src/icons/ai_chatgpt.png")];
+const AI_TOP: f32 = 184.0;
+
+/// PNG/JPEG bytes → a WIC bitmap with its own pixel copy (the source bytes may go away).
+fn decode(wic: &IWICImagingFactory, bytes: &[u8]) -> Option<IWICBitmap> {
+    unsafe {
+        let st = wic.CreateStream().ok()?;
+        st.InitializeFromMemory(bytes).ok()?;
+        let dec = wic.CreateDecoderFromStream(&st, std::ptr::null(), WICDecodeMetadataCacheOnLoad).ok()?;
+        let fr = dec.GetFrame(0).ok()?;
+        let cv = wic.CreateFormatConverter().ok()?;
+        cv.Initialize(&fr, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).ok()?;
+        wic.CreateBitmapFromSource(&cv, WICBitmapCacheOnLoad).ok()
+    }
+}
+const PRESETS: [u32; 12] = [0xFF2D55, 0xFF6B00, 0xFFC300, 0x7CFF4F, 0x00FF9C, 0x00F0FF, 0x00A2FF, 0x3D5AFE, 0x7C4DFF, 0xFF4DF5, 0xFFFFFF, 0xE8324F];
+
+fn hsv_rgb(h: f32, s: f32, v: f32) -> u32 {
+    let h = h.rem_euclid(360.0); let c = v * s; let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs()); let m = v - c;
+    let (r, g, b) = match (h / 60.0) as i32 { 0 => (c, x, 0.0), 1 => (x, c, 0.0), 2 => (0.0, c, x), 3 => (0.0, x, c), 4 => (x, 0.0, c), _ => (c, 0.0, x) };
+    (((r + m) * 255.0).round() as u32) << 16 | (((g + m) * 255.0).round() as u32) << 8 | ((b + m) * 255.0).round() as u32
+}
+fn rgb_hsv(c: u32) -> (f32, f32, f32) {
+    let (r, g, b) = hex(c); let mx = r.max(g).max(b); let mn = r.min(g).min(b); let d = mx - mn;
+    let h = if d < 1e-4 { 0.0 } else if mx == r { 60.0 * ((g - b) / d).rem_euclid(6.0) } else if mx == g { 60.0 * ((b - r) / d + 2.0) } else { 60.0 * ((r - g) / d + 4.0) };
+    (h, if mx > 0.0 { d / mx } else { 0.0 }, mx)
+}
+
+impl Panel {
+    pub fn create(owner: HWND) -> Result<Panel> {
+        unsafe {
+            let inst = GetModuleHandleW(None)?;
+            let wc = WNDCLASSW { lpfnWndProc: Some(panel_proc), hInstance: inst.into(), lpszClassName: w!("NotchBarRsPanel"), hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
+            RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, w!("NotchBarRsPanel"), w!("NotchBar"), WS_POPUP, 0, 0, 10, 10, owner, None, inst, None)?;
+            let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+            let (pw, ph) = ((PW * scale) as i32, (PH * scale) as i32);
+            let sw = GetSystemMetrics(SM_CXSCREEN);
+            let px = if std::env::args().any(|a| a == "--offscreen") { -pw - 6000 } else { (sw - pw) / 2 };
+            SetWindowPos(hwnd, HWND_TOPMOST, px, 0, pw, ph, SWP_NOACTIVATE)?;
+            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let props = D2D1_RENDER_TARGET_PROPERTIES { r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT, pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, usage: D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE, minLevel: D2D1_FEATURE_LEVEL_DEFAULT };
+            let rt = d2d.CreateDCRenderTarget(&props)?;
+            let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let (tr_tx, tr_rx) = std::sync::mpsc::channel();
+            let (s_tx, s_rx) = std::sync::mpsc::channel();
+            let ai_icons_wic = [decode(&wic, AI_ICONS[0]), decode(&wic, AI_ICONS[1])];
+            let memdc = CreateCompatibleDC(None);
+            let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: pw, biHeight: -ph, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+            let mut bits = std::ptr::null_mut();
+            let dib = CreateDIBSection(memdc, &bi, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            SelectObject(memdc, dib);
+            BITS.with(|b| b.set(bits as usize));
+            Ok(Panel {
+                hwnd, d2d, rt, dw, wic, fonts: HashMap::new(), cover_wic: None, cover_bmp: None, memdc, dib, scale,
+                open: Spr { x: 0.0, v: 0.0 }, shown: false, tab: 0, tabx: Spr { x: 0.0, v: 0.0 }, hits: vec![], hot: 0, press: 0, hv: HashMap::new(), mouse: (-1.0, -1.0), drag: 0,
+                last: Instant::now(), animating: false, alpha: 1.0, ox: 0.0, oy: 0.0,
+                eds: [crate::editor::Editor::new(true), crate::editor::Editor::new(true), crate::editor::Editor::new(false), crate::editor::Editor::new(false)], focus: 0, layouts: HashMap::new(), blink: Instant::now(),
+                tr_out: String::new(), tr_from: String::new(), tr_due: None, tr_busy: false, tr_tx, tr_rx, note_due: None, clip: Default::default(), calc_hist: vec![], flash: None,
+                hsv: (350.0, 0.78, 0.91), hsv_of: u32::MAX,
+                ai: None, ai_failed: false, ai_wic: ai_icons_wic, ai_bmp: [None, None],
+                wins: vec![], wins_at: None, s_music: false, s_hits: vec![], s_busy: false, s_gen: 0, s_tx, s_rx,
+                view_tr_lang: 2,
+                view: View { tr_lang_init: 2, title: String::new(), artist: String::new(), playing: false, pos_ms: 0, dur_ms: 0, accent: (0.91, 0.2, 0.31), lang: 1, island_mode: 0, wall_on: true, wall_mode: 2, edge_mode: 3, edge_color: 0xE8324F, volume: 0.5, muted: false },
+            })
+        }
+    }
+
+    pub fn set_cover(&mut self, bytes: &[u8]) {
+        unsafe {
+            self.cover_bmp = None;
+            self.cover_wic = decode(&self.wic, bytes);
+            crate::log(&format!("panel cover: {} bytes, decoded {}", bytes.len(), self.cover_wic.is_some()));
+        }
+        self.animating = true;
+    }
+
+    pub fn toggle(&mut self) { if self.shown { self.close() } else { self.show() } }
+    pub fn show(&mut self) {
+        if self.eds[1].text.is_empty() { if let Ok(n) = std::fs::read_to_string(notes_path()) { self.eds[1].set(&n); self.eds[1].changed = false; } }
+        self.shown = true; self.animating = true;
+        if let Some((v, m)) = crate::sysctl::volume() { self.view.volume = v; self.view.muted = m; }
+        unsafe { let _ = ShowWindow(self.hwnd, SW_SHOW); let _ = SetForegroundWindow(self.hwnd); }
+    }
+    pub fn close(&mut self) { self.shown = false; self.animating = true; }
+
+    fn ru(&self) -> bool { self.view.lang == 1 }
+    fn tr<'a>(&self, en: &'a str, ru: &'a str) -> &'a str { match self.view.lang { 0 => en, 1 => ru, l => crate::i18n::get(l, en).unwrap_or(en) } }
+
+    fn font(&mut self, size: f32, bold: bool) -> IDWriteTextFormat {
+        let key = ((size * 10.0) as u32, bold);
+        if let Some(f) = self.fonts.get(&key) { return f.clone(); }
+        unsafe {
+            let f = self.dw.CreateTextFormat(if bold { w!("Segoe UI Variable Display") } else { w!("Segoe UI Variable Text") }, None, if bold { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL }, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("")).unwrap();
+            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            let trim = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
+            let _ = f.SetTrimming(&trim, None);
+            let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            self.fonts.insert(key, f.clone());
+            f
+        }
+    }
+
+    // ---- drawing kit ----
+    fn brush(&self, col: D2D1_COLOR_F) -> Option<ID2D1SolidColorBrush> { unsafe { let mut k = col; k.a *= self.alpha; self.rt.CreateSolidColorBrush(&k, None).ok() } }
+    fn rr(&self, x: f32, y: f32, w: f32, h: f32, r: f32, col: D2D1_COLOR_F) { if let Some(b) = self.brush(col) { unsafe { self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rc(x + self.ox, y + self.oy, w, h), radiusX: r, radiusY: r }, &b); } } }
+    fn stroke(&self, x: f32, y: f32, w: f32, h: f32, r: f32, col: D2D1_COLOR_F, t: f32) { if let Some(b) = self.brush(col) { unsafe { self.rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rc(x + self.ox, y + self.oy, w, h), radiusX: r, radiusY: r }, &b, t, None); } } }
+    fn circle(&self, x: f32, y: f32, r: f32, col: D2D1_COLOR_F) { if let Some(b) = self.brush(col) { unsafe { self.rt.FillEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: x + self.ox, y: y + self.oy }, radiusX: r, radiusY: r }, &b); } } }
+    fn text(&mut self, s: &str, x: f32, y: f32, w: f32, h: f32, size: f32, bold: bool, col: D2D1_COLOR_F, align: i32) {
+        let f = self.font(size, bold);
+        unsafe { let _ = f.SetTextAlignment(match align { 1 => DWRITE_TEXT_ALIGNMENT_CENTER, 2 => DWRITE_TEXT_ALIGNMENT_TRAILING, _ => DWRITE_TEXT_ALIGNMENT_LEADING }); }
+        let t: Vec<u16> = s.encode_utf16().collect();
+        if let Some(b) = self.brush(col) { unsafe { self.rt.DrawText(&t, &f, &rc(x + self.ox, y + self.oy, w, h), &b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL); } }
+    }
+    fn tri(&self, cx: f32, cy: f32, sz: f32, dir: f32, col: D2D1_COLOR_F) {
+        unsafe {
+            let Ok(g) = self.d2d.CreatePathGeometry() else { return };
+            let Ok(sk) = g.Open() else { return };
+            let (cx, cy) = (cx + self.ox, cy + self.oy);
+            sk.BeginFigure(D2D_POINT_2F { x: cx - sz * 0.5 * dir, y: cy - sz * 0.55 }, D2D1_FIGURE_BEGIN_FILLED);
+            sk.AddLine(D2D_POINT_2F { x: cx + sz * 0.5 * dir, y: cy });
+            sk.AddLine(D2D_POINT_2F { x: cx - sz * 0.5 * dir, y: cy + sz * 0.55 });
+            sk.EndFigure(D2D1_FIGURE_END_CLOSED);
+            let _ = sk.Close();
+            if let Some(b) = self.brush(col) { self.rt.FillGeometry(&g, &b, None); }
+        }
+    }
+    /// Registers a hit area; returns the eased hover amount 0..1.
+    fn reg(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32) -> f32 {
+        self.hits.push((id, rc(x + self.ox, y + self.oy, w, h)));
+        *self.hv.get(&id).unwrap_or(&0.0)
+    }
+    fn chip(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, label: &str, sel: bool) {
+        let t = self.reg(id, x, y, w, h);
+        let (ar, ag, ab) = self.view.accent;
+        if sel { self.rr(x, y, w, h, h / 2.0, c(ar, ag, ab, 0.42)); self.stroke(x + 0.5, y + 0.5, w - 1.0, h - 1.0, h / 2.0, c(ar, ag, ab, 0.8), 1.0); }
+        else { self.rr(x, y, w, h, h / 2.0, c(1.0, 1.0, 1.0, 0.06 + 0.08 * t)); }
+        self.text(label, x, y, w, h, 12.5, true, c(1.0, 1.0, 1.0, if sel { 1.0 } else { 0.78 + 0.22 * t }), 1);
+    }
+    fn button(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, label: &str) {
+        let t = self.reg(id, x, y, w, h);
+        self.rr(x, y, w, h, 14.0, c(1.0, 1.0, 1.0, 0.07 + 0.07 * t));
+        self.text(label, x + 8.0, y, w - 16.0, h, 13.0, true, c(1.0, 1.0, 1.0, 0.92), 1);
+    }
+    fn section(&mut self, s: &str, x: f32, y: f32) { self.text(&s.to_uppercase(), x, y, 400.0, 18.0, 10.5, true, c(1.0, 1.0, 1.0, 0.45), 0); }
+
+    pub fn mouse(&mut self, msg: u32, lp: LPARAM) -> Option<Act> {
+        let (x, y) = ((lp.0 & 0xFFFF) as i16 as f32 / self.scale, ((lp.0 >> 16) & 0xFFFF) as i16 as f32 / self.scale);
+        let hit = |s: &Self, x: f32, y: f32| s.hits.iter().rev().find(|(_, r)| x >= r.left && x < r.right && y >= r.top && y < r.bottom).map(|h| h.0).unwrap_or(0);
+        match msg {
+            WM_MOUSEMOVE => { self.mouse = (x, y); let h = hit(self, x, y); if h != self.hot { self.hot = h; self.animating = true; } if self.drag != 0 { return self.drag_value(x, y); } None }
+            WM_MOUSELEAVE => { self.hot = 0; self.animating = true; None }
+            WM_LBUTTONDOWN => { self.press = hit(self, x, y); if (900..=903).contains(&self.press) { self.focus = (self.press - 899) as usize; self.place_caret(x, y); } if self.press == 600 || self.press == 601 || (610..=614).contains(&self.press) { self.drag = self.press; return self.drag_value(x, y); } None }
+            WM_LBUTTONUP => { let h = hit(self, x, y); let p = std::mem::take(&mut self.press); let was_drag = std::mem::take(&mut self.drag); if was_drag != 0 || h != p || h == 0 { return None; } self.animating = true; self.click(h) }
+            _ => None,
+        }
+    }
+
+    fn drag_value(&mut self, x: f32, y: f32) -> Option<Act> {
+        let Some((_, r)) = self.hits.iter().find(|(i, _)| *i == self.drag).cloned() else { return None };
+        self.animating = true;
+        if (610..=614).contains(&self.drag) {
+            let fx = ((x - r.left) / (r.right - r.left)).clamp(0.0, 1.0);
+            let fy = ((y - r.top) / (r.bottom - r.top)).clamp(0.0, 1.0);
+            let (h, sat, v) = self.hsv;
+            let col = match self.drag {
+                610 => { self.hsv = (h, fx, 1.0 - fy); hsv_rgb(h, fx, 1.0 - fy) }
+                611 => { self.hsv = (fx * 359.9, sat, v); hsv_rgb(fx * 359.9, sat, v) }
+                d => { let sh = [16, 8, 0][(d - 612) as usize]; let c = (self.view.edge_color & !(0xFF << sh)) | (((fx * 255.0).round() as u32) << sh); let oh = self.hsv.0; self.hsv = rgb_hsv(c); if self.hsv.1 < 0.001 { self.hsv.0 = oh; } c }
+            };
+            self.view.edge_color = col; self.hsv_of = col; self.view.edge_mode = 2;
+            return Some(Act::EdgeColor(col));
+        }
+        let f = ((x - r.left - 6.0) / (r.right - r.left - 12.0)).clamp(0.0, 1.0);
+        if self.drag == 600 { self.view.volume = f; Some(Act::Volume(f)) }
+        else if self.view.dur_ms > 0 { Some(Act::Seek((f * self.view.dur_ms as f32) as i64)) } else { None }
+    }
+
+    fn click(&mut self, id: u32) -> Option<Act> {
+        match id {
+            1 => Some(Act::Prev), 2 => Some(Act::PlayPause), 3 => Some(Act::Next),
+            10..=18 => { self.ai = None; self.tab = (id - 10) as usize; self.focus = [1, 0, 0, 3, 2, 4, 0, 0, 0][self.tab]; if self.tab == 1 { self.refresh_wins(); } None }
+            100..=114 => { self.view.lang = id - 100; Some(Act::Lang(id - 100)) }
+            120 | 121 => { self.view.island_mode = id - 120; Some(Act::Island(id - 120)) }
+            200 => { self.view.wall_on = !self.view.wall_on; Some(Act::WallOn(self.view.wall_on)) }
+            210 | 211 => { self.view.wall_mode = if id == 210 { 2 } else { 0 }; Some(Act::WallMode(self.view.wall_mode)) }
+            220..=223 => { self.view.edge_mode = [3, 1, 2, 0][(id - 220) as usize]; Some(Act::EdgeMode(self.view.edge_mode)) }
+            230..=241 => { self.view.edge_color = PRESETS[(id - 230) as usize]; self.view.edge_mode = 2; Some(Act::EdgeColor(self.view.edge_color)) }
+            300..=305 => Some(Act::Sys((id - 300) as usize)),
+            602 => { self.view.muted = !self.view.muted; Some(Act::Mute) }
+            400..=408 => { self.view_tr_lang = (id - 400) as usize; self.tr_due = Some(Instant::now()); None }
+            410 => { if let Some(t) = crate::clip::get_text() { self.eds[0].set(&t); self.tr_due = Some(Instant::now()); } None }
+            411 => { self.eds[0].set(""); self.tr_out.clear(); None }
+            412 => { if !self.tr_out.is_empty() { crate::clip::set_text(&self.tr_out); self.flash = Some((412, Instant::now())); } None }
+            500..=529 => { if let Some((t, _)) = self.clip.items.get((id - 500) as usize) { crate::clip::set_text(&t.clone()); self.flash = Some((id, Instant::now())); } None }
+            530 => { self.clip.items.clear(); None }
+            700..=719 => { self.calc_key(CALC_KEYS[(id - 700) as usize]); None }
+            950 | 951 => { let i = (id - 950) as usize; self.ai = if self.ai == Some(i) { None } else { Some(i) }; None }
+            960..=962 => Some(Act::AiCmd((id - 960) as u8)),
+            963 => { self.ai = None; None }
+            800 | 801 => { self.s_music = id == 801; self.search(); None }
+            810..=817 => { let Some(h) = self.s_hits.get((id - 810) as usize).cloned() else { return None }; if self.s_music { Some(Act::PlayTrack(h.title, h.artist)) } else { Some(Act::OpenUrl(h.url)) } }
+            850..=861 => self.wins.get((id - 850) as usize).map(|w| Act::Activate(w.hwnd)),
+            870..=881 => { if let Some(w) = self.wins.get((id - 870) as usize) { crate::winlist::close(w.hwnd); self.wins_at = Some(Instant::now() + std::time::Duration::from_millis(400)); } None }
+            720..=729 => { if let Some((e, _)) = self.calc_hist.get((id - 720) as usize).cloned() { self.eds[2].set(&e); } None }
+            _ => None,
+        }
+    }
+
+    /// One frame; returns true while it still needs frames.
+    pub fn render(&mut self) -> bool {
+        self.tick();
+        let dt = self.last.elapsed().as_secs_f32().min(0.05);
+        self.last = Instant::now();
+        let mut moving = self.open.step(if self.shown { 1.0 } else { 0.0 }, dt);
+        moving |= self.tabx.step(self.tab as f32, dt);
+        for (id, v) in self.hv.iter_mut() { let t = if *id == self.hot { 1.0 } else { 0.0 }; let k = 1.0 - (-dt * if t > 0.5 { 20.0 } else { 11.0 }).exp(); *v += (t - *v) * k; if (t - *v).abs() > 0.004 { moving = true; } else { *v = t; } }
+        if self.hot != 0 && !self.hv.contains_key(&self.hot) { self.hv.insert(self.hot, 0.0); moving = true; }
+        if self.view.playing && self.shown { moving = true; }
+        let o = self.open.x;
+        if !self.shown && o <= 0.001 { unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); } self.animating = false; return false; }
+        self.hits.clear();
+        unsafe {
+            let s = self.scale;
+            let (pw, ph) = ((PW * s) as i32, (PH * s) as i32);
+            if self.rt.BindDC(self.memdc, &RECT { left: 0, top: 0, right: pw, bottom: ph }).is_err() { return false; }
+            self.rt.BeginDraw();
+            self.rt.Clear(Some(&c(0.0, 0.0, 0.0, 0.0)));
+            self.rt.SetTransform(&Matrix3x2 { M11: s, M12: 0.0, M21: 0.0, M22: s, M31: 0.0, M32: 0.0 });
+            for i in 0..2 { if self.ai_bmp[i].is_none() { if let Some(w) = &self.ai_wic[i] { self.ai_bmp[i] = self.rt.CreateBitmapFromWicBitmap(w, None).ok(); } } }
+            if self.cover_bmp.is_none() { if let Some(cv) = &self.cover_wic { let r = self.rt.CreateBitmapFromWicBitmap(cv, None); if let Err(e) = &r { crate::log(&format!("panel cover bitmap: {e}")); } self.cover_bmp = r.ok(); } }
+            // the shape grows out of the island
+            let (w, h) = (220.0 + (740.0 - 220.0) * o, 38.0 + (480.0 - 38.0) * o);
+            let flush = self.view.island_mode == 0;
+            let (x, y) = ((PW - w) / 2.0, if flush { 0.0 } else { 8.0 });
+            let lift = if flush { 34.0 } else { 0.0 }; // flush: the top corners sit above the screen edge
+            self.alpha = 1.0; self.ox = 0.0; self.oy = 0.0;
+            for k in 1..=4 { let f = k as f32 * 3.0; self.rr(x - f, y - lift - f + 6.0, w + 2.0 * f, h + lift + 2.0 * f, 30.0 + f, c(0.0, 0.0, 0.0, 0.07 * o)); }
+            self.rr(x, y - lift, w, h + lift, 18.0 + 14.0 * o, c(0.055, 0.055, 0.07, 1.0));
+            let (ar, ag, ab) = self.view.accent;
+            for k in 0..10 { let f = k as f32 / 10.0; self.rr(x, y, w, h * (0.12 + 0.05 * k as f32), 18.0 + 14.0 * o, c(ar, ag, ab, 0.018 * o * (1.0 - f))); } // accent glow fading downwards
+            if o > 0.55 {
+                self.alpha = ((o - 0.55) / 0.4).clamp(0.0, 1.0);
+                self.ox = x; self.oy = y + (1.0 - self.alpha) * -10.0;
+                self.header();
+                self.tabs();
+                if self.ai.is_some() { self.ai_bar(); } else { match self.tab { 0 => self.tab_translate(), 1 => self.tab_windows(), 2 => self.tab_clip(), 3 => self.tab_calc(), 4 => self.tab_notes(), 5 => self.tab_search(), 6 => self.tab_wall(), 7 => self.tab_system(), _ => self.tab_settings() } }
+            }
+            let _ = self.rt.EndDraw(None, None);
+            let screen = GetDC(None);
+            let mut src = POINT::default();
+            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let _ = UpdateLayeredWindow(self.hwnd, screen, None, Some(&SIZE { cx: pw, cy: ph }), self.memdc, Some(&mut src), COLORREF(0), Some(&blend), ULW_ALPHA);
+            ReleaseDC(None, screen);
+        }
+        self.animating = moving;
+        moving
+    }
+
+    fn header(&mut self) {
+        let now = chrono_now();
+        self.text(&format!("{:02}:{:02}", now.0, now.1), 26.0, 16.0, 170.0, 44.0, 36.0, true, c(1.0, 1.0, 1.0, 1.0), 0);
+        let date = date_text(self.view.lang);
+        self.text(&date, 28.0, 58.0, 180.0, 18.0, 12.5, false, c(1.0, 1.0, 1.0, 0.6), 0);
+        self.ai_icons(138.0, 24.0);
+        // media card
+        let (mx, my, mw, mh) = (210.0, 14.0, 510.0, 66.0);
+        self.rr(mx, my, mw, mh, 20.0, c(1.0, 1.0, 1.0, 0.06));
+        if let Some(b) = self.cover_bmp.clone() { unsafe { self.rt.DrawBitmap(&b, Some(&rc(mx + 9.0 + self.ox, my + 9.0 + self.oy, 48.0, 48.0)), self.alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); } }
+        else { let (ar, ag, ab) = self.view.accent; self.rr(mx + 9.0, my + 9.0, 48.0, 48.0, 12.0, c(ar, ag, ab, 0.8)); }
+        let title = if self.view.title.is_empty() { self.tr("Nothing is playing", "Ничего не играет").to_string() } else { self.view.title.clone() };
+        let artist = self.view.artist.clone();
+        self.text(&title, mx + 70.0, my + 10.0, 300.0, 22.0, 15.0, true, c(1.0, 1.0, 1.0, 1.0), 0);
+        self.text(&artist, mx + 70.0, my + 31.0, 300.0, 18.0, 12.5, false, c(1.0, 1.0, 1.0, 0.62), 0);
+        if self.view.dur_ms > 0 {
+            let f = (self.view.pos_ms as f32 / self.view.dur_ms as f32).clamp(0.0, 1.0);
+            let t = self.reg(601, mx + 66.0, my + 50.0, 300.0, 12.0);
+            self.rr(mx + 70.0, my + 54.0, 292.0, 3.0 + 2.0 * t, 2.0, c(1.0, 1.0, 1.0, 0.2));
+            let (ar, ag, ab) = self.view.accent;
+            self.rr(mx + 70.0, my + 54.0, 292.0 * f, 3.0 + 2.0 * t, 2.0, c(ar.max(0.5), ag.max(0.3), ab.max(0.3), 1.0));
+        }
+        let cy = my + mh / 2.0;
+        for (i, (id, bx)) in [(1u32, mx + 400.0), (2, mx + 444.0), (3, mx + 488.0)].iter().enumerate() {
+            let r = if i == 1 { 19.0 } else { 16.0 };
+            let t = self.reg(*id, bx - r, cy - r, r * 2.0, r * 2.0);
+            if i == 1 { let (ar, ag, ab) = self.view.accent; self.circle(*bx, cy, r + t, c(ar.max(0.35), ag.max(0.2), ab.max(0.2), 1.0)); }
+            else if t > 0.01 { self.circle(*bx, cy, r, c(1.0, 1.0, 1.0, 0.12 * t)); }
+            match i {
+                0 => { self.tri(bx - 4.0, cy, 10.0, -1.0, c(1.0, 1.0, 1.0, 1.0)); self.tri(bx + 4.0, cy, 10.0, -1.0, c(1.0, 1.0, 1.0, 1.0)); }
+                2 => { self.tri(bx - 4.0, cy, 10.0, 1.0, c(1.0, 1.0, 1.0, 1.0)); self.tri(bx + 4.0, cy, 10.0, 1.0, c(1.0, 1.0, 1.0, 1.0)); }
+                _ => if self.view.playing { for dx in [-5.0f32, 1.5] { self.rr(bx + dx, cy - 7.0, 3.5, 14.0, 1.0, c(1.0, 1.0, 1.0, 1.0)); } } else { self.tri(bx + 1.5, cy, 13.0, 1.0, c(1.0, 1.0, 1.0, 1.0)); },
+            }
+        }
+    }
+
+    fn tabs(&mut self) {
+        let names = [self.tr("Translate", "Перевод"), self.tr("Windows", "Окна"), self.tr("Clipboard", "Буфер"), self.tr("Calc", "Счёт"), self.tr("Notes", "Заметки"), self.tr("Search", "Поиск"), self.tr("Wallpaper", "Обои"), self.tr("System", "Система"), self.tr("Settings", "Настройки")];
+        self.rr(20.0, 92.0, 700.0, 40.0, 20.0, c(1.0, 1.0, 1.0, 0.05));
+        let tw = 692.0 / 9.0;
+        let (ar, ag, ab) = self.view.accent;
+        if self.ai.is_none() { self.rr(24.0 + self.tabx.x * tw, 96.0, tw - 4.0, 32.0, 16.0, c(ar, ag, ab, 0.40)); }
+        for (i, n) in names.iter().enumerate() {
+            let x = 24.0 + i as f32 * tw;
+            let t = self.reg(10 + i as u32, x, 96.0, tw - 4.0, 32.0);
+            let sel = if self.ai.is_some() { 0.0 } else { (1.0 - (self.tabx.x - i as f32).abs()).clamp(0.0, 1.0) };
+            let fs = (12.0 * 11.0 / n.chars().count().max(1) as f32).clamp(9.5, 12.0); // long names shrink instead of being cut
+            self.text(n, x, 96.0, tw - 4.0, 32.0, fs, true, c(1.0, 1.0, 1.0, 0.6 + 0.25 * t + 0.4 * sel), 1);
+        }
+    }
+
+    fn edit_format(&mut self, size: f32) -> IDWriteTextFormat {
+        let key = ((size * 10.0) as u32 + 100000, false);
+        if let Some(f) = self.fonts.get(&key) { return f.clone(); }
+        unsafe {
+            let f = self.dw.CreateTextFormat(w!("Segoe UI Variable Text"), None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("")).unwrap();
+            let _ = f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            self.fonts.insert(key, f.clone());
+            f
+        }
+    }
+
+    /// A text field: frame, text with selection, blinking caret; `slot` 1..3 (translate, notes, calculator).
+    fn editor(&mut self, slot: usize, x: f32, y: f32, w: f32, h: f32, size: f32, hint: &str) {
+        let id = 899 + slot as u32;
+        let t = self.reg(id, x, y, w, h);
+        let foc = self.focus == slot;
+        let (ar, ag, ab) = self.view.accent;
+        self.rr(x, y, w, h, 16.0, c(1.0, 1.0, 1.0, 0.05 + 0.03 * t));
+        if foc { self.stroke(x + 0.75, y + 0.75, w - 1.5, h - 1.5, 16.0, c(ar, ag, ab, 0.7), 1.5); }
+        let ed = self.eds[slot - 1].clone();
+        let fmt = self.edit_format(size);
+        let (tx, ty, tw, th) = (x + 14.0, y + 12.0, w - 28.0, h - 24.0);
+        if ed.text.is_empty() { self.text(hint, tx, ty, tw, size * 1.6, size, false, c(1.0, 1.0, 1.0, 0.35), 0); }
+        unsafe {
+            let Ok(lay) = self.dw.CreateTextLayout(&ed.text, &fmt, tw, th) else { return };
+            let (ox, oy) = (tx + self.ox, ty + self.oy);
+            if let Some((a, b)) = ed.selection() {
+                let mut n = 0u32;
+                let _ = lay.HitTestTextRange(a as u32, (b - a) as u32, 0.0, 0.0, None, &mut n);
+                let mut ms = vec![DWRITE_HIT_TEST_METRICS::default(); n as usize];
+                if lay.HitTestTextRange(a as u32, (b - a) as u32, 0.0, 0.0, Some(&mut ms), &mut n).is_ok() {
+                    if let Some(br) = self.brush(c(ar, ag, ab, 0.45)) { for m in &ms { self.rt.FillRectangle(&rc(ox + m.left, oy + m.top, m.width.max(3.0), m.height), &br); } }
+                }
+            }
+            if let Some(br) = self.brush(c(1.0, 1.0, 1.0, 0.95)) { self.rt.DrawTextLayout(D2D_POINT_2F { x: ox, y: oy }, &lay, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP); }
+            if foc && (self.blink.elapsed().as_millis() / 530) % 2 == 0 {
+                let (mut px, mut py) = (0f32, 0f32);
+                let mut m = DWRITE_HIT_TEST_METRICS::default();
+                if lay.HitTestTextPosition(ed.cur as u32, false, &mut px, &mut py, &mut m).is_ok() {
+                    if let Some(br) = self.brush(c(1.0, 1.0, 1.0, 1.0)) { self.rt.FillRectangle(&rc(ox + px, oy + py, 1.6, m.height.max(size * 1.2)), &br); }
+                }
+            }
+            self.layouts.insert(slot, (lay, ox, oy));
+        }
+    }
+
+    fn place_caret(&mut self, x: f32, y: f32) {
+        let slot = self.focus;
+        let Some((lay, ox, oy)) = self.layouts.get(&slot).cloned() else { return };
+        unsafe {
+            let (mut trailing, mut inside) = (Default::default(), Default::default());
+            let mut m = DWRITE_HIT_TEST_METRICS::default();
+            if lay.HitTestPoint(x - ox, y - oy, &mut trailing, &mut inside, &mut m).is_ok() {
+                let e = &mut self.eds[slot - 1];
+                e.cur = (m.textPosition as usize + if trailing.as_bool() { 1 } else { 0 }).min(e.text.len());
+                if windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) >= 0 { e.anc = e.cur; }
+            }
+        }
+        self.blink = Instant::now();
+    }
+
+    /// Keyboard for the focused field; Esc closes the panel.
+    pub fn key(&mut self, msg: u32, code: u16) -> Option<Act> {
+        use crate::editor::KeyResult;
+        if msg == WM_KEYDOWN && code == 0x1B { return Some(Act::Close); }
+        if self.focus == 0 { return None; }
+        let r = { let e = &mut self.eds[self.focus - 1]; if msg == WM_CHAR { e.char(code) } else { e.key(code) } };
+        self.blink = Instant::now(); self.animating = true;
+        match (self.focus, r) {
+            (1, KeyResult::Changed) => self.tr_due = Some(Instant::now() + std::time::Duration::from_millis(450)),
+            (2, KeyResult::Changed) => self.note_due = Some(Instant::now() + std::time::Duration::from_millis(1000)),
+            (3, KeyResult::Enter) => self.calc_key("="),
+            (4, KeyResult::Enter) => self.search(),
+            (_, KeyResult::Escape) => return Some(Act::Close),
+            _ => {}
+        }
+        None
+    }
+
+    /// Background work: translation results, debounced translate and note saving.
+    fn tick(&mut self) {
+        while let Ok((out, from)) = self.tr_rx.try_recv() { self.tr_out = out; self.tr_from = from; self.tr_busy = false; self.animating = true; }
+        if let Some(d) = self.tr_due { if Instant::now() >= d { self.tr_due = None; self.translate(); } }
+        while let Ok((g, hits)) = self.s_rx.try_recv() { if g == self.s_gen { self.s_hits = hits; self.s_busy = false; self.animating = true; } }
+        if let Some(d) = self.wins_at { if Instant::now() >= d { self.wins_at = None; self.refresh_wins(); } }
+        if let Some(d) = self.note_due { if Instant::now() >= d { self.note_due = None; let _ = std::fs::write(notes_path(), self.eds[1].string()); } }
+    }
+
+    fn translate(&mut self) {
+        let text = self.eds[0].string();
+        if text.trim().is_empty() { self.tr_out.clear(); return; }
+        let mut tl = TR_LANGS[self.view_tr_lang].0.to_string();
+        if tl.is_empty() { tl = if text.chars().filter(|c| ('а'..='я').contains(&c.to_lowercase().next().unwrap_or(' '))).count() * 2 > text.chars().filter(|c| c.is_alphabetic()).count() { "en".into() } else { "ru".into() }; }
+        self.tr_busy = true;
+        let tx = self.tr_tx.clone();
+        std::thread::spawn(move || {
+            let body = format!("q={}", crate::net::enc(&text));
+            let path = format!("/translate_a/single?client=gtx&sl=auto&tl={tl}&dt=t");
+            let r = crate::net::request("POST", "translate.googleapis.com", &path, "Content-Type: application/x-www-form-urlencoded;charset=UTF-8\r\n", Some(&body));
+            let (out, from) = match r {
+                Some(r) if r.code == 200 => {
+                    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap_or_default();
+                    let out: String = v[0].as_array().map(|a| a.iter().filter_map(|s| s[0].as_str()).collect()).unwrap_or_default();
+                    (out, v[2].as_str().unwrap_or("").to_string())
+                }
+                Some(r) if r.code == 429 => ("Google Translate refused the request (429 — too many requests from this network). Try again later.".into(), String::new()),
+                _ => ("No connection to the translator.".into(), String::new()),
+            };
+            let _ = tx.send((out, from));
+        });
+    }
+
+    fn tab_translate(&mut self) {
+        let mut x = 24.0;
+        for (i, (_, label)) in TR_LANGS.iter().enumerate() {
+            let w = if i == 0 { 62.0 } else { 46.0 };
+            let lab = if i == 0 { self.tr("Auto", "Авто").to_string() } else { label.to_string() };
+            self.chip(400 + i as u32, x, 142.0, w, 28.0, &lab, self.view_tr_lang == i);
+            x += w + 5.0;
+        }
+        if !self.tr_from.is_empty() { let f = format!("{} → {}", self.tr_from.to_uppercase(), TR_LANGS[self.view_tr_lang].1); self.text(&f, 560.0, 142.0, 160.0, 28.0, 11.5, true, c(1.0, 1.0, 1.0, 0.55), 2); }
+        let hint = self.tr("Type or paste text", "Введите или вставьте текст").to_string();
+        self.editor(1, 24.0, 180.0, 340.0, 232.0, 15.0, &hint);
+        self.rr(376.0, 180.0, 344.0, 232.0, 16.0, c(1.0, 1.0, 1.0, 0.035));
+        let out = if self.tr_busy && self.tr_out.is_empty() { "…".to_string() } else if self.tr_out.is_empty() { self.tr("Translation", "Перевод").to_string() } else { self.tr_out.clone() };
+        let f = self.edit_format(15.0);
+        let col = c(1.0, 1.0, 1.0, if self.tr_out.is_empty() { 0.35 } else { 0.95 });
+        unsafe { let t: Vec<u16> = out.encode_utf16().collect(); if let Some(b) = self.brush(col) { self.rt.DrawText(&t, &f, &rc(390.0 + self.ox, 192.0 + self.oy, 316.0, 210.0), &b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL); } }
+        self.button(410, 24.0, 424.0, 110.0, 34.0, self.tr("Paste", "Вставить"));
+        self.button(411, 140.0, 424.0, 110.0, 34.0, self.tr("Clear", "Очистить"));
+        let copied = self.flash.map_or(false, |(i, t)| i == 412 && t.elapsed().as_millis() < 1200);
+        self.button(412, 586.0, 424.0, 134.0, 34.0, if copied { self.tr("Copied ✓", "Скопировано ✓") } else { self.tr("Copy", "Копировать") });
+    }
+
+    fn tab_notes(&mut self) {
+        let hint = self.tr("Notes — saved automatically", "Заметки — сохраняются сами").to_string();
+        self.editor(2, 24.0, 142.0, 696.0, 316.0, 15.0, &hint);
+    }
+
+    fn tab_clip(&mut self) {
+        if self.clip.items.is_empty() {
+            self.text(self.tr("Copy any text — it shows up here. Click an entry to copy it again.", "Скопируйте любой текст — он появится здесь. Клик по записи — снова скопировать."), 24.0, 240.0, 696.0, 30.0, 13.0, false, c(1.0, 1.0, 1.0, 0.5), 1);
+            return;
+        }
+        let items: Vec<(String, std::time::SystemTime)> = self.clip.items.iter().take(6).cloned().collect();
+        for (i, (t, when)) in items.iter().enumerate() {
+            let y = 142.0 + i as f32 * 48.0;
+            let id = 500 + i as u32;
+            let h = self.reg(id, 24.0, y, 696.0, 42.0);
+            let flash = self.flash.map_or(false, |(f, at)| f == id && at.elapsed().as_millis() < 900);
+            let (ar, ag, ab) = self.view.accent;
+            self.rr(24.0, y, 696.0, 42.0, 14.0, if flash { c(ar, ag, ab, 0.4) } else { c(1.0, 1.0, 1.0, 0.05 + 0.07 * h) });
+            let one: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
+            self.text(&one, 40.0, y, 560.0, 42.0, 13.5, false, c(1.0, 1.0, 1.0, 0.92), 0);
+            let ago = when.elapsed().map(|d| d.as_secs()).unwrap_or(0);
+            let a = if ago < 60 { self.tr("now", "сейчас").to_string() } else if ago < 3600 { format!("{} {}", ago / 60, self.tr("min", "мин")) } else { format!("{} {}", ago / 3600, self.tr("h", "ч")) };
+            self.text(&a, 610.0, y, 96.0, 42.0, 11.5, false, c(1.0, 1.0, 1.0, 0.45), 2);
+        }
+        self.button(530, 586.0, 434.0, 134.0, 30.0, self.tr("Clear all", "Очистить всё"));
+    }
+
+    fn calc_key(&mut self, k: &str) {
+        let e = &mut self.eds[2];
+        match k {
+            "C" => e.set(""),
+            "=" => { let s = e.string(); if let Some(v) = crate::calc::eval(&s) { let r = crate::calc::fmt(v); self.calc_hist.insert(0, (s, r.clone())); self.calc_hist.truncate(5); self.eds[2].set(&r); } }
+            "⌫" => { let _ = e.char(8); }
+            k => { let w: Vec<u16> = k.encode_utf16().collect(); e.insert(&w); }
+        }
+        self.focus = 3; self.animating = true;
+    }
+
+    fn tab_calc(&mut self) {
+        self.editor(3, 24.0, 142.0, 420.0, 54.0, 22.0, "0");
+        let live = crate::calc::eval(&self.eds[2].string()).map(crate::calc::fmt).unwrap_or_default();
+        if !live.is_empty() { self.text(&format!("= {live}"), 24.0, 204.0, 420.0, 30.0, 18.0, true, c(1.0, 1.0, 1.0, 0.7), 2); }
+        let hist = self.calc_hist.clone();
+        for (i, (e, r)) in hist.iter().enumerate() {
+            let y = 244.0 + i as f32 * 42.0;
+            let h = self.reg(720 + i as u32, 24.0, y, 420.0, 36.0);
+            self.rr(24.0, y, 420.0, 36.0, 12.0, c(1.0, 1.0, 1.0, 0.04 + 0.06 * h));
+            self.text(&format!("{e} = {r}"), 38.0, y, 392.0, 36.0, 13.5, false, c(1.0, 1.0, 1.0, 0.8), 0);
+        }
+        for (i, k) in CALC_KEYS.iter().enumerate() {
+            let (x, y) = (460.0 + (i % 4) as f32 * 65.0, 142.0 + (i / 4) as f32 * 64.0);
+            let id = 700 + i as u32;
+            let t = self.reg(id, x, y, 60.0, 58.0);
+            let (ar, ag, ab) = self.view.accent;
+            let op = matches!(*k, "÷" | "×" | "−" | "+" | "=");
+            self.rr(x, y, 60.0, 58.0, 18.0, if op { c(ar, ag, ab, 0.45 + 0.25 * t) } else { c(1.0, 1.0, 1.0, 0.07 + 0.08 * t) });
+            self.text(k, x, y, 60.0, 58.0, 19.0, true, c(1.0, 1.0, 1.0, 0.95), 1);
+        }
+    }
+
+    /// A service icon in a rounded tile (ChatGPT's black mark sits on white, like its app icon).
+    fn ai_tile(&mut self, i: usize, x: f32, y: f32, s: f32, r: f32) {
+        if i == 1 { self.rr(x, y, s, s, r, c(1.0, 1.0, 1.0, 1.0)); }
+        let Some(bmp) = self.ai_bmp[i].clone() else { self.rr(x, y, s, s, r, if i == 0 { c(0.85, 0.47, 0.34, 1.0) } else { c(1.0, 1.0, 1.0, 1.0) }); return };
+        let m = if i == 1 { s * 0.14 } else { 0.0 };
+        unsafe {
+            let sz = bmp.GetSize();
+            let props = D2D1_BITMAP_BRUSH_PROPERTIES { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR };
+            let bp = D2D1_BRUSH_PROPERTIES { opacity: self.alpha, transform: Matrix3x2::identity() };
+            if let Ok(br) = self.rt.CreateBitmapBrush(&bmp, Some(&props), Some(&bp)) {
+                let k = (s - 2.0 * m) / sz.width.max(1.0);
+                br.SetTransform(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: x + m + self.ox, M32: y + m + self.oy });
+                let rr = D2D1_ROUNDED_RECT { rect: rc(x + m + self.ox, y + m + self.oy, s - 2.0 * m, s - 2.0 * m), radiusX: if m > 0.0 { 0.0 } else { r }, radiusY: if m > 0.0 { 0.0 } else { r } };
+                self.rt.FillRoundedRectangle(&rr, &br);
+            }
+        }
+    }
+
+    /// Claude and ChatGPT next to the clock; a click opens that chat over the tab area.
+    fn ai_icons(&mut self, x: f32, y: f32) {
+        for i in 0..2 {
+            let s = 28.0; let ix = x + i as f32 * (s + 8.0);
+            let t = self.reg(950 + i as u32, ix - 3.0, y - 3.0, s + 6.0, s + 6.0);
+            let on = self.ai == Some(i);
+            let g = s + 3.0 * t; let (gx, gy) = (ix - (g - s) / 2.0, y - (g - s) / 2.0);
+            let (ar, ag, ab) = self.view.accent;
+            if on { self.stroke(gx - 3.0, gy - 3.0, g + 6.0, g + 6.0, 11.0, c(ar.max(0.4), ag.max(0.3), ab.max(0.3), 0.95), 2.0); }
+            self.ai_tile(i, gx, gy, g, 8.0);
+            if !on { self.stroke(gx + 0.5, gy + 0.5, g - 1.0, g - 1.0, 8.0, c(1.0, 1.0, 1.0, 0.13), 1.0); }
+        }
+    }
+
+    /// Replaces the tab content while a chat is open; the chat itself is a WebView popup over the card below.
+    fn ai_bar(&mut self) {
+        let i = self.ai.unwrap_or(0);
+        self.ai_tile(i, 24.0, 144.0, 28.0, 8.0);
+        self.text(crate::ai::NAMES[i], 62.0, 142.0, 200.0, 32.0, 16.0, true, c(1.0, 1.0, 1.0, 1.0), 0);
+        self.button(960, 360.0, 142.0, 128.0, 32.0, self.tr("+ New chat", "+ Новый чат"));
+        self.button(961, 494.0, 142.0, 40.0, 32.0, "↻");
+        self.button(962, 540.0, 142.0, 128.0, 32.0, self.tr("Browser ↗", "Браузер ↗"));
+        self.button(963, 674.0, 142.0, 46.0, 32.0, "✕");
+        self.rr(20.0, AI_TOP, 700.0, 480.0 - AI_TOP - 12.0, 18.0, c(1.0, 1.0, 1.0, 0.05));
+        let msg = if self.ai_failed { self.tr("Chats need Microsoft Edge WebView2 and WebView2Loader.dll next to NotchBar.exe", "Для чатов нужен Microsoft Edge WebView2 и WebView2Loader.dll рядом с NotchBar.exe") } else { self.tr("Opening…", "Открываю…") };
+        self.text(msg, 40.0, 300.0, 660.0, 30.0, 13.0, false, c(1.0, 1.0, 1.0, 0.55), 1);
+    }
+
+    /// Where the chat popup goes (screen pixels): over the card, reaching below the panel, inside the work area.
+    pub fn ai_want(&self) -> Option<(usize, RECT)> {
+        let i = self.ai?;
+        if !self.shown || self.open.x < 0.985 { return None; }
+        unsafe {
+            let mut wr = RECT::default();
+            GetWindowRect(self.hwnd, &mut wr).ok()?;
+            let s = self.scale;
+            let ox = (PW - 740.0) / 2.0;
+            let top = if self.view.island_mode == 0 { 0.0 } else { 8.0 };
+            let (x, y) = (wr.left + ((ox + 20.0) * s) as i32, wr.top + ((top + AI_TOP) * s) as i32);
+            let w = (700.0 * s) as i32;
+            let mut h = (620.0 * s) as i32;
+            let mon = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if GetMonitorInfoW(mon, &mut mi).as_bool() && y + h > mi.rcWork.bottom - 8 && wr.left >= mi.rcMonitor.left - 10 { h = (mi.rcWork.bottom - 8 - y).max((240.0 * s) as i32); }
+            Some((i, RECT { left: x, top: y, right: x + w, bottom: y + h }))
+        }
+    }
+
+    fn refresh_wins(&mut self) { self.wins = crate::winlist::list(std::process::id()); self.wins.truncate(12); self.animating = true; }
+
+    fn tab_windows(&mut self) {
+        if self.wins.is_empty() { self.text(self.tr("No open windows", "Открытых окон нет"), 24.0, 260.0, 696.0, 30.0, 13.0, false, c(1.0, 1.0, 1.0, 0.5), 1); return; }
+        let wins = self.wins.clone();
+        for (i, w) in wins.iter().enumerate() {
+            let (x, y) = (24.0 + (i % 2) as f32 * 350.0, 142.0 + (i / 2) as f32 * 52.0);
+            let id = 850 + i as u32;
+            let t = self.reg(id, x, y, 342.0, 46.0);
+            let (ar, ag, ab) = self.view.accent;
+            self.rr(x, y, 342.0, 46.0, 14.0, c(1.0, 1.0, 1.0, 0.05 + 0.07 * t));
+            self.rr(x + 8.0, y + 8.0, 30.0, 30.0, 9.0, c(ar, ag, ab, 0.35 + 0.25 * t));
+            let ini: String = w.app.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_else(|| "?".into());
+            self.text(&ini, x + 8.0, y + 8.0, 30.0, 30.0, 14.0, true, c(1.0, 1.0, 1.0, 1.0), 1);
+            self.text(&w.title, x + 48.0, y + 5.0, 250.0, 20.0, 13.0, true, c(1.0, 1.0, 1.0, if w.minimized { 0.6 } else { 0.95 }), 0);
+            let sub = if w.minimized { format!("{} · {}", w.app, self.tr("minimized", "свёрнуто")) } else { w.app.clone() };
+            self.text(&sub, x + 48.0, y + 24.0, 250.0, 16.0, 11.0, false, c(1.0, 1.0, 1.0, 0.5), 0);
+            let ct = self.reg(870 + i as u32, x + 306.0, y + 9.0, 28.0, 28.0);
+            if t > 0.01 || ct > 0.01 {
+                self.circle(x + 320.0, y + 23.0, 13.0, c(0.95, 0.25, 0.3, 0.25 + 0.6 * ct));
+                self.text("✕", x + 306.0, y + 9.0, 28.0, 28.0, 12.0, true, c(1.0, 1.0, 1.0, 0.6 + 0.4 * t.max(ct)), 1);
+            }
+        }
+    }
+
+    fn search(&mut self) {
+        let q = self.eds[3].string();
+        if q.trim().is_empty() { return; }
+        self.s_gen += 1; self.s_busy = true; self.s_hits.clear();
+        let (g, music, ru, tx) = (self.s_gen, self.s_music, self.ru(), self.s_tx.clone());
+        std::thread::spawn(move || { let r = if music { crate::search::music(&q) } else { crate::search::web(&q, ru) }; let _ = tx.send((g, r)); });
+    }
+
+    fn tab_search(&mut self) {
+        let hint = self.tr("Search the web or music — Enter", "Поиск в интернете или музыки — Enter").to_string();
+        self.editor(4, 24.0, 142.0, 470.0, 44.0, 15.0, &hint);
+        let m = self.s_music;
+        self.chip(800, 504.0, 148.0, 104.0, 32.0, self.tr("Web", "Интернет"), !m);
+        self.chip(801, 614.0, 148.0, 104.0, 32.0, self.tr("Music", "Музыка"), m);
+        if self.s_busy { self.text(self.tr("Searching…", "Ищу…"), 24.0, 260.0, 696.0, 30.0, 13.0, false, c(1.0, 1.0, 1.0, 0.5), 1); return; }
+        if self.s_hits.is_empty() {
+            let msg = if self.s_gen == 0 { self.tr("Music results play in your player on click.", "Клик по треку — включится в вашем плеере.") } else { self.tr("Nothing found", "Ничего не найдено") };
+            self.text(msg, 24.0, 260.0, 696.0, 30.0, 13.0, false, c(1.0, 1.0, 1.0, 0.5), 1); return;
+        }
+        let hits = self.s_hits.clone();
+        for (i, h) in hits.iter().take(6).enumerate() {
+            let y = 196.0 + i as f32 * 44.0;
+            let t = self.reg(810 + i as u32, 24.0, y, 696.0, 40.0);
+            let (ar, ag, ab) = self.view.accent;
+            self.rr(24.0, y, 696.0, 40.0, 13.0, c(1.0, 1.0, 1.0, 0.04 + 0.07 * t));
+            if m { self.circle(46.0, y + 20.0, 12.0, c(ar, ag, ab, 0.4 + 0.4 * t)); self.tri(47.5, y + 20.0, 9.0, 1.0, c(1.0, 1.0, 1.0, 1.0)); }
+            let tx = if m { 66.0 } else { 38.0 };
+            self.text(&h.title, tx, y + 3.0, 680.0 - tx, 19.0, 13.0, true, c(1.0, 1.0, 1.0, 0.95), 0);
+            let sub = if m || h.sub.is_empty() { if m { h.sub.clone() } else { h.url.clone() } } else { h.sub.clone() };
+            self.text(&sub, tx, y + 21.0, 680.0 - tx, 16.0, 11.0, false, c(1.0, 1.0, 1.0, 0.5), 0);
+        }
+    }
+
+    fn tab_settings(&mut self) {
+        self.section(self.tr("Interface language", "Язык интерфейса"), 26.0, 146.0);
+        for (i, (n, en)) in LANGS.iter().enumerate() {
+            let (x, y) = (24.0 + (i % 5) as f32 * 139.0, 168.0 + (i / 5) as f32 * 44.0);
+            let id = 100 + i as u32;
+            let t = self.reg(id, x, y, 133.0, 38.0);
+            let sel = self.view.lang == i as u32;
+            let (ar, ag, ab) = self.view.accent;
+            self.rr(x, y, 133.0, 38.0, 12.0, if sel { c(ar, ag, ab, 0.32) } else { c(1.0, 1.0, 1.0, 0.05 + 0.07 * t) });
+            if sel { self.stroke(x + 0.75, y + 0.75, 131.5, 36.5, 12.0, c(ar, ag, ab, 0.85), 1.5); }
+            self.text(n, x + 12.0, y + 2.0, 115.0, 20.0, 13.0, true, c(1.0, 1.0, 1.0, 1.0), 0);
+            self.text(en, x + 12.0, y + 19.0, 115.0, 15.0, 10.0, false, c(1.0, 1.0, 1.0, 0.45), 0);
+        }
+        self.section(self.tr("Island", "Островок"), 26.0, 308.0);
+        for i in 0..2u32 {
+            let x = 24.0 + i as f32 * 350.0;
+            let t = self.reg(120 + i, x, 330.0, 342.0, 130.0);
+            let sel = self.view.island_mode == i;
+            let (ar, ag, ab) = self.view.accent;
+            self.rr(x, 330.0, 342.0, 130.0, 18.0, if sel { c(ar, ag, ab, 0.22) } else { c(1.0, 1.0, 1.0, 0.05 + 0.06 * t) });
+            if sel { self.stroke(x + 0.75, 330.75, 340.5, 128.5, 18.0, c(ar, ag, ab, 0.85), 1.5); }
+            self.rr(x + 14.0, 344.0, 120.0, 72.0, 12.0, c(0.10, 0.10, 0.14, 1.0));
+            if i == 0 { self.rr(x + 44.0, 344.0, 60.0, 20.0, 9.0, c(0.0, 0.0, 0.0, 1.0)); } else { self.rr(x + 44.0, 352.0, 60.0, 18.0, 9.0, c(0.0, 0.0, 0.0, 1.0)); }
+            let (title, sub) = if i == 0 { (self.tr("As now", "Как сейчас"), self.tr("Attached to the screen edge", "Прилегает к краю экрана")) } else { (self.tr("Island always", "Островок всегда"), self.tr("Floating capsule with a gap", "Плавающая капсула с отступом")) };
+            self.text(title, x + 148.0, 346.0, 180.0, 22.0, 15.0, true, c(1.0, 1.0, 1.0, 1.0), 0);
+            self.text(sub, x + 148.0, 370.0, 185.0, 18.0, 11.5, false, c(1.0, 1.0, 1.0, 0.6), 0);
+        }
+    }
+
+    /// A rounded rectangle filled with a linear gradient.
+    fn grad(&self, x: f32, y: f32, w: f32, h: f32, r: f32, stops: &[(f32, D2D1_COLOR_F)], vertical: bool) {
+        unsafe {
+            let st: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|(p, c)| { let mut k = *c; k.a *= self.alpha; D2D1_GRADIENT_STOP { position: *p, color: k } }).collect();
+            let Ok(col) = self.rt.CreateGradientStopCollection(&st, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let (x, y) = (x + self.ox, y + self.oy);
+            let lp = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: D2D_POINT_2F { x, y }, endPoint: if vertical { D2D_POINT_2F { x, y: y + h } } else { D2D_POINT_2F { x: x + w, y } } };
+            if let Ok(br) = self.rt.CreateLinearGradientBrush(&lp, None, &col) { self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rc(x, y, w, h), radiusX: r, radiusY: r }, &br); }
+        }
+    }
+    fn ring(&self, x: f32, y: f32, r: f32, col: D2D1_COLOR_F, t: f32) { if let Some(b) = self.brush(col) { unsafe { self.rt.DrawEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: x + self.ox, y: y + self.oy }, radiusX: r, radiusY: r }, &b, t, None); } } }
+
+    fn tab_wall(&mut self) {
+        let on = self.view.wall_on;
+        self.text(self.tr("Live desktop", "Живые обои"), 26.0, 140.0, 300.0, 28.0, 17.0, true, c(1.0, 1.0, 1.0, 1.0), 0);
+        let label = if on { self.tr("Turn off", "Выключить") } else { self.tr("Turn on", "Включить") };
+        self.button(200, 560.0, 140.0, 160.0, 32.0, label);
+        self.section(self.tr("Background", "Фон"), 26.0, 180.0);
+        let wm = self.view.wall_mode;
+        self.chip(210, 24.0, 200.0, 128.0, 32.0, self.tr("Music video", "Клип"), wm == 2);
+        self.chip(211, 158.0, 200.0, 128.0, 32.0, self.tr("Cover", "Обложка"), wm != 2);
+        self.section(self.tr("Edge light", "Подсветка краёв"), 316.0, 180.0);
+        let em = self.view.edge_mode;
+        let names = [self.tr("Music", "Музыка"), "RGB", self.tr("Color", "Цвет"), self.tr("Off", "Выкл")];
+        for (i, n) in names.iter().enumerate() { let mode = [3, 1, 2, 0][i]; self.chip(220 + i as u32, 314.0 + i as f32 * 102.0, 200.0, 96.0, 32.0, n, em == mode); }
+        // RGB studio: saturation/brightness square, hue strip, R/G/B, presets; every move lights the desktop live
+        if self.hsv_of != self.view.edge_color { let oh = self.hsv.0; self.hsv = rgb_hsv(self.view.edge_color); if self.hsv.1 < 0.001 { self.hsv.0 = oh; } self.hsv_of = self.view.edge_color; }
+        let (h, sat, v) = self.hsv;
+        let col = self.view.edge_color;
+        let (cr, cg, cb) = hex(col);
+        self.rr(20.0, 246.0, 700.0, 218.0, 20.0, c(1.0, 1.0, 1.0, 0.04));
+        self.section(self.tr("RGB studio", "RGB-студия"), 36.0, 256.0);
+        let (sx, sy, ss) = (34.0, 280.0, 170.0);
+        self.reg(610, sx, sy, ss, ss);
+        let (pr, pg, pb) = hex(hsv_rgb(h, 1.0, 1.0));
+        self.grad(sx, sy, ss, ss, 14.0, &[(0.0, c(1.0, 1.0, 1.0, 1.0)), (1.0, c(pr, pg, pb, 1.0))], false);
+        self.grad(sx, sy, ss, ss, 14.0, &[(0.0, c(0.0, 0.0, 0.0, 0.0)), (1.0, c(0.0, 0.0, 0.0, 1.0))], true);
+        let (kx, ky) = (sx + sat * ss, sy + (1.0 - v) * ss);
+        self.ring(kx, ky, 9.0, c(1.0, 1.0, 1.0, 1.0), 2.5); self.circle(kx, ky, 6.5, c(cr, cg, cb, 1.0));
+        // hue strip under the square's right: horizontal, full width of the sliders column
+        let (hx, hy, hw) = (224.0, 284.0, 300.0);
+        let t = self.reg(611, hx - 6.0, hy - 6.0, hw + 12.0, 26.0);
+        let rainbow: Vec<(f32, D2D1_COLOR_F)> = (0..=6).map(|k| { let (r, g, b) = hex(hsv_rgb(k as f32 * 60.0, 1.0, 1.0)); (k as f32 / 6.0, c(r, g, b, 1.0)) }).collect();
+        self.grad(hx, hy, hw, 14.0, 7.0, &rainbow, false);
+        let px = hx + h / 360.0 * hw;
+        self.circle(px, hy + 7.0, 9.0 + 1.5 * t, c(1.0, 1.0, 1.0, 1.0)); self.circle(px, hy + 7.0, 6.0 + 1.5 * t, c(pr, pg, pb, 1.0));
+        for (k, (lb, sh)) in [("R", 16u32), ("G", 8), ("B", 0)].iter().enumerate() {
+            let y = 322.0 + k as f32 * 34.0;
+            let id = 612 + k as u32;
+            let t = self.reg(id, hx - 6.0, y - 6.0, hw + 12.0, 22.0);
+            self.text(lb, hx - 4.0, y - 6.0, 16.0, 22.0, 11.5, true, c(1.0, 1.0, 1.0, 0.55), 0);
+            let (bx, bw) = (hx + 16.0, hw - 16.0);
+            let (a0, a1) = (hex(col & !(0xFF << sh)), hex(col | (0xFF << sh)));
+            self.grad(bx, y, bw, 10.0, 5.0, &[(0.0, c(a0.0, a0.1, a0.2, 1.0)), (1.0, c(a1.0, a1.1, a1.2, 1.0))], false);
+            let val = (col >> sh) & 255;
+            let kx = bx + val as f32 / 255.0 * bw;
+            self.circle(kx, y + 5.0, 8.0 + 1.5 * t, c(1.0, 1.0, 1.0, 1.0)); self.circle(kx, y + 5.0, 5.0 + 1.5 * t, c(cr, cg, cb, 1.0));
+            self.text(&val.to_string(), hx + hw + 8.0, y - 6.0, 36.0, 22.0, 11.5, true, c(1.0, 1.0, 1.0, 0.85), 2);
+        }
+        // current colour
+        self.rr(584.0, 280.0, 120.0, 86.0, 16.0, c(cr, cg, cb, 1.0));
+        self.stroke(584.5, 280.5, 119.0, 85.0, 16.0, c(1.0, 1.0, 1.0, 0.18), 1.0);
+        self.text(&format!("#{:06X}", col), 584.0, 372.0, 120.0, 20.0, 12.5, true, c(1.0, 1.0, 1.0, 0.85), 1);
+        for (i, pc) in PRESETS.iter().enumerate() {
+            let (cx, cy) = (238.0 + i as f32 * 39.5, 432.0);
+            let t = self.reg(230 + i as u32, cx - 17.0, cy - 17.0, 34.0, 34.0);
+            if *pc == col && em == 2 { self.circle(cx, cy, 16.5, c(1.0, 1.0, 1.0, 1.0)); }
+            let (r, g, b) = hex(*pc);
+            self.circle(cx, cy, 13.0 + 2.0 * t, c(r, g, b, 1.0));
+        }
+    }
+
+    fn tab_system(&mut self) {
+        let items = [(self.tr("Screenshot", "Скриншот"), "Win+Shift+S"), (self.tr("Lock", "Блокировка"), "Win+L"), (self.tr("Display off", "Выключить экран"), self.tr("Monitor sleep", "Монитор в сон")), (self.tr("Show desktop", "Свернуть всё"), "Win+D"), (self.tr("Task Manager", "Диспетчер задач"), self.tr("Processes", "Процессы")), (self.tr("File Explorer", "Проводник"), self.tr("Files", "Файлы"))];
+        for (i, (t1, t2)) in items.iter().enumerate() {
+            let (x, y) = (24.0 + (i % 3) as f32 * 233.0, 146.0 + (i / 3) as f32 * 68.0);
+            let t = self.reg(300 + i as u32, x, y, 226.0, 60.0);
+            self.rr(x, y, 226.0, 60.0, 16.0, c(1.0, 1.0, 1.0, 0.05 + 0.08 * t));
+            let (ar, ag, ab) = self.view.accent;
+            self.rr(x + 12.0, y + 13.0, 34.0, 34.0, 10.0, c(ar, ag, ab, 0.35 + 0.3 * t));
+            self.text(t1, x + 58.0, y + 10.0, 160.0, 22.0, 14.0, true, c(1.0, 1.0, 1.0, 1.0), 0);
+            self.text(t2, x + 58.0, y + 31.0, 160.0, 18.0, 11.5, false, c(1.0, 1.0, 1.0, 0.55), 0);
+        }
+        self.section(self.tr("Volume", "Громкость"), 26.0, 294.0);
+        let tm = self.reg(602, 24.0, 316.0, 40.0, 40.0);
+        self.circle(44.0, 336.0, 18.0, c(1.0, 1.0, 1.0, 0.08 + 0.08 * tm));
+        self.text(if self.view.muted { "🔇" } else { "🔊" }, 24.0, 316.0, 40.0, 40.0, 15.0, false, c(1.0, 1.0, 1.0, 0.9), 1);
+        let v = if self.view.muted { 0.0 } else { self.view.volume };
+        let t = self.reg(600, 70.0, 322.0, 560.0, 28.0);
+        self.rr(76.0, 333.0, 548.0, 6.0 + 2.0 * t, 4.0, c(1.0, 1.0, 1.0, 0.16));
+        let (ar, ag, ab) = self.view.accent;
+        self.rr(76.0, 333.0, 548.0 * v, 6.0 + 2.0 * t, 4.0, c(ar.max(0.5), ag.max(0.3), ab.max(0.3), 1.0));
+        self.circle(76.0 + 548.0 * v, 336.0 + t, 9.0 + 2.0 * t, c(1.0, 1.0, 1.0, 1.0));
+        self.text(&format!("{}%", (v * 100.0).round()), 640.0, 322.0, 80.0, 28.0, 13.0, true, c(1.0, 1.0, 1.0, 0.8), 2);
+        let _ = HSTRING::new();
+    }
+}
+
+thread_local! { static BITS: std::cell::Cell<usize> = std::cell::Cell::new(0); }
+impl Panel {
+    /// Test harness: sample text in the fields.
+    pub fn test_fill(&mut self) {
+        self.eds[0].set("Привет! Как дела? Это NotchBar на Rust.");
+        self.tr_due = Some(Instant::now());
+        self.eds[2].set("(12+8)×3−5");
+        self.calc_key("=");
+        self.eds[2].set("2^10/4");
+        self.eds[3].set(if std::env::args().any(|a| a == "--music") { "Daft Punk Get Lucky" } else { "Rust programming language" });
+        self.s_music = std::env::args().any(|a| a == "--music");
+        crate::log(&format!("winlist: {} real windows", crate::winlist::list(std::process::id()).len()));
+        self.wins = [("Spotify Premium", "Spotify", false), ("NotchBar — README.md", "notepad", false), ("YouTube Music", "chrome", true), ("Downloads", "explorer", false), ("Calculator", "CalculatorApp", true)]
+            .iter().enumerate().map(|(i, (t, a, m))| crate::winlist::Win { hwnd: i as isize + 1, title: t.to_string(), app: a.to_string(), minimized: *m }).collect();
+        self.search();
+        self.clip.items.insert(0, ("https://music.youtube.com/watch?v=4NRXx6U8ABQ".into(), std::time::SystemTime::now()));
+        self.clip.items.insert(0, ("Заметка из буфера обмена".into(), std::time::SystemTime::now()));
+    }
+    pub fn set_tab(&mut self, t: usize) { self.tab = t.min(8); self.focus = [1, 0, 0, 3, 2, 4, 0, 0, 0][self.tab]; if self.tab == 1 { self.refresh_wins(); } self.tabx.x = self.tab as f32; self.animating = true; }
+    /// Test harness: the panel's pixels as a PNG.
+    pub fn dump(&self, path: &str) {
+        unsafe {
+            let (pw, ph) = ((PW * self.scale) as u32, (PH * self.scale) as u32);
+            let bits = BITS.with(|b| b.get()) as *const u8; if bits.is_null() { return; }
+            let px = std::slice::from_raw_parts(bits, (pw * ph * 4) as usize);
+            let Ok(bmp) = self.wic.CreateBitmapFromMemory(pw, ph, &GUID_WICPixelFormat32bppPBGRA, pw * 4, px) else { return };
+            let Ok(st) = self.wic.CreateStream() else { return };
+            if st.InitializeFromFilename(&HSTRING::from(path), 0x40000000).is_err() { return; }
+            let Ok(enc) = self.wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null()) else { return };
+            let _ = enc.Initialize(&st, WICBitmapEncoderNoCache);
+            let mut fr = None; let mut bag = None;
+            if enc.CreateNewFrame(&mut fr, &mut bag).is_ok() { if let Some(f) = fr { let _ = f.Initialize(bag.as_ref()); let _ = f.WriteSource(&bmp, std::ptr::null()); let _ = f.Commit(); } }
+            let _ = enc.Commit();
+        }
+    }
+}
+
+impl Drop for Panel { fn drop(&mut self) { unsafe { let _ = DeleteObject(self.dib); let _ = DeleteDC(self.memdc); let _ = DestroyWindow(self.hwnd); } } }
+
+fn chrono_now() -> (u16, u16) { unsafe { let t = windows::Win32::System::SystemInformation::GetLocalTime(); (t.wHour, t.wMinute) } }
+
+/// "Tuesday, 17 November" in the interface language, from Windows' own locale data.
+fn date_text(lang: u32) -> String {
+    const LOC: [&str; 15] = ["en-US", "ru-RU", "zh-CN", "kk-KZ", "be-BY", "uz-Latn-UZ", "de-DE", "fr-FR", "es-ES", "it-IT", "pt-BR", "tr-TR", "pl-PL", "ja-JP", "ko-KR"];
+    let l = (lang as usize).min(14);
+    let pat = match l { 0 => "dddd, MMMM d", 2 | 13 => "M月d日 dddd", 14 => "M월 d일 dddd", 6 => "dddd, d. MMMM", 8 | 10 => "dddd, d 'de' MMMM", _ => "dddd, d MMMM" };
+    unsafe {
+        let mut buf = [0u16; 80];
+        let n = windows::Win32::Globalization::GetDateFormatEx(&HSTRING::from(LOC[l]), windows::Win32::Globalization::ENUM_DATE_FORMATS_FLAGS(0), None, &HSTRING::from(pat), Some(&mut buf), None);
+        if n > 1 {
+            let s = String::from_utf16_lossy(&buf[..n as usize - 1]);
+            let mut ch = s.chars();
+            return ch.next().map(|f| f.to_uppercase().collect::<String>() + ch.as_str()).unwrap_or(s);
+        }
+        let t = windows::Win32::System::SystemInformation::GetLocalTime();
+        format!("{:02}.{:02}", t.wDay, t.wMonth)
+    }
+}

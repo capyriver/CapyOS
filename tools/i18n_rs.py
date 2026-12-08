@@ -1,0 +1,96 @@
+"""Generate nb-rs/src/i18n.rs: the panel's text in the 13 interface languages after English and Russian.
+Keys are the English strings of self.tr("en", "ru") calls in nb-rs/src/*.rs. Translations come from the shared
+cache tools/i18n_cache.json (same as the C version), missing ones from Google Translate (gtx), then i18n_fix.py."""
+import re, json, sys, time
+from pathlib import Path
+HERE = Path(__file__).parent
+src = (HERE / 'i18n_gen.py').read_text(encoding='utf-8')
+exec(src[:src.index('def main():')])          # protect / restore / translate_batch / CACHE
+RS = HERE.parent / 'nb-rs' / 'src'
+ORDER = ['zh-CN', 'kk', 'be', 'uz', 'de', 'fr', 'es', 'it', 'pt', 'tr', 'pl', 'ja', 'ko']   # ui index 2..14
+CKEY = {'zh-CN': 'zh'}
+
+R_STR = r'"((?:[^"\\]|\\.)*)"'
+def r_unescape(s): return s.replace('\\"', '"').replace('\\n', '\n').replace('\\\\', '\\')
+def r_escape(s): return s.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
+
+keys = []
+for p in sorted(RS.glob('*.rs')):
+    if p.name == 'i18n.rs': continue
+    for m in re.finditer(r'\btr\(\s*' + R_STR + r'\s*,\s*' + R_STR, p.read_text(encoding='utf-8')):
+        k = r_unescape(m.group(1))
+        if k not in keys: keys.append(k)
+
+cache = json.loads(CACHE.read_text(encoding='utf-8'))
+for tl in ORDER:
+    c = cache.setdefault(CKEY.get(tl, tl), {})
+    todo = [t for t in keys if t not in c]
+    for i in range(0, len(todo), 30):
+        chunk = todo[i:i + 30]; prot = [protect(t) for t in chunk]
+        out = translate_batch([p for p, _ in prot], tl)
+        for t, (p, toks), o in zip(chunk, prot, out):
+            r = restore(o, toks) if o else None
+            if r is not None: c[t] = r
+        time.sleep(0.3)
+    print(tl, 'missing', sum(1 for t in keys if t not in c))
+CACHE.write_text(json.dumps(cache, ensure_ascii=False, indent=0), encoding='utf-8')
+try:
+    import importlib.util
+    sp = importlib.util.spec_from_file_location('fix', str(HERE / 'i18n_fix.py')); fx = importlib.util.module_from_spec(sp); sp.loader.exec_module(fx); fx.apply(cache)
+except Exception as e:
+    print('fixups skipped:', e)
+
+# hand fixes where machine translation picked the wrong sense (order as ORDER)
+L = ORDER
+FIX = {
+    'Windows': ['窗口', 'Терезелер', 'Вокны', 'Oynalar', 'Fenster', 'Fenêtres', 'Ventanas', 'Finestre', 'Janelas', 'Pencereler', 'Okna', 'ウィンドウ', '창'],
+    'Calc': ['计算器', 'Есеп', 'Лік', 'Hisob', 'Rechner', 'Calcul', 'Calc.', 'Calcolo', 'Calc.', 'Hesap', 'Kalk.', '電卓', '계산기'],
+    'Opening…': ['正在打开…', 'Ашылуда…', 'Адкрываю…', 'Ochilmoqda…', 'Wird geöffnet…', 'Ouverture…', 'Abriendo…', 'Apertura…', 'Abrindo…', 'Açılıyor…', 'Otwieranie…', '開いています…', '여는 중…'],
+    'Monitor sleep': ['显示器睡眠', 'Мониторды ұйықтату', 'Сон манітора', 'Monitor uyqusi', 'Monitor-Ruhezustand', "Veille de l'écran", 'Suspender monitor', 'Sospensione monitor', 'Suspender monitor', 'Monitör uykusu', 'Uśpienie monitora', 'モニターのスリープ', '모니터 절전'],
+    'Volume': ['音量', 'Дыбыс деңгейі', 'Гучнасць', 'Ovoz balandligi', 'Lautstärke', 'Volume', 'Volumen', 'Volume', 'Volume', 'Ses düzeyi', 'Głośność', '音量', '볼륨'],
+}
+PART = {
+    'Search': {'ko': '검색', 'tr': 'Ara', 'pt': 'Pesquisa'},
+    'Translate': {'ja': '翻訳', 'ko': '번역'},
+    'Clipboard': {'de': 'Ablage', 'kk': 'Буфер', 'be': 'Буфер', 'uz': 'Bufer', 'fr': 'Presse-pap.', 'es': 'Portapap.', 'pt': 'Transfer.'},
+    'Auto': {'zh-CN': '自动'},
+    'Paste': {'de': 'Einfügen', 'ja': '貼り付け', 'ko': '붙여넣기'},
+    'Copy': {'de': 'Kopieren'},
+    'h': {'de': 'Std.'},
+    'No open windows': {'zh-CN': '没有打开的窗口', 'ja': '開いているウィンドウはありません', 'ko': '열린 창 없음'},
+    'Search the web or music — Enter': {'zh-CN': '搜索网页或音乐 — 回车', 'kk': 'Интернеттен немесе музыкадан іздеу — Enter', 'de': 'Web oder Musik durchsuchen — Enter'},
+    'Searching…': {'zh-CN': '正在搜索…', 'de': 'Suche…', 'ko': '검색 중…'},
+    'Interface language': {'de': 'Sprache der Oberfläche'},
+    'Island': {'zh-CN': '灵动岛', 'ja': 'アイランド', 'ko': '아일랜드'},
+    'Island always': {'zh-CN': '始终为岛', 'de': 'Immer Insel', 'ja': '常にアイランド', 'ko': '항상 아일랜드'},
+    'As now': {'zh-CN': '如现在'},
+    'Turn off': {'zh-CN': '关闭', 'ja': 'オフにする', 'ko': '끄기'},
+    'Turn on': {'zh-CN': '开启', 'ko': '켜기'},
+    'Cover': {'zh-CN': '封面', 'ko': '앨범 커버'},
+    'Off': {'zh-CN': '关'},
+    'Lock': {'zh-CN': '锁定'},
+    'Display off': {'zh-CN': '关闭屏幕', 'de': 'Bildschirm aus', 'ja': '画面オフ', 'ko': '화면 끄기'},
+    'Processes': {'zh-CN': '进程'},
+    'File Explorer': {'kk': 'Файл шолғышы'},
+    'Wallpaper': {'zh-CN': '壁纸', 'de': 'Hintergrund', 'ko': '배경화면'},
+    'System': {'ko': '시스템'},
+    'Nothing is playing': {'ko': '재생 중인 항목 없음', 'pt': 'Nada tocando', 'es': 'No se reproduce nada', 'it': 'Niente in riproduzione', 'fr': 'Aucune lecture'},
+    'Edge light': {'zh-CN': '边缘灯光', 'ko': '가장자리 조명'},
+}
+for k, row in FIX.items():
+    for tl, v in zip(L, row): cache[CKEY.get(tl, tl)][k] = v
+for k, d in PART.items():
+    for tl, v in d.items(): cache[CKEY.get(tl, tl)][k] = v
+
+out = ['//! Generated by tools/i18n_rs.py: the panel text in the languages after English and Russian.',
+       '//! Order: ' + ', '.join(ORDER) + ' (interface language index 2..14).', '',
+       '/// The translation of `en` for interface language `lang` (2..14); None keeps the English text.',
+       'pub fn get(lang: u32, en: &str) -> Option<&\'static str> {',
+       '    if !(2..=14).contains(&lang) { return None; }',
+       '    let row: [&str; 13] = match en {']
+for k in keys:
+    vals = [cache[CKEY.get(tl, tl)].get(k, k) for tl in ORDER]
+    out.append('        "%s" => [%s],' % (r_escape(k), ', '.join('"%s"' % r_escape(v) for v in vals)))
+out += ['        _ => return None,', '    };', '    Some(row[(lang - 2) as usize])', '}', '']
+(RS / 'i18n.rs').write_text('\n'.join(out), encoding='utf-8', newline='\n')
+print('keys', len(keys))

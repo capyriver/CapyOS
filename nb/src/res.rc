@@ -1,0 +1,33 @@
+1 24 "app.manifest"
+1 ICON "app.ico"
+1 VERSIONINFO
+FILEVERSION 3,13,0,0
+PRODUCTVERSION 3,13,0,0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041904B0"
+    BEGIN
+      VALUE "CompanyName", "Jhon"
+      VALUE "FileDescription", "NotchBar"
+      VALUE "LegalCopyright", "© 2026 Jhon. All rights reserved."
+      VALUE "ProductName", "NotchBar"
+      VALUE "FileVersion", "3.13.0"
+      VALUE "OriginalFilename", "NotchBar.exe"
+      VALUE "InternalName", "NotchBar"
+      VALUE "ProductVersion", "3.13.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0419, 1200
+  END
+END
+401 RCDATA "icons/spotify.png"
+402 RCDATA "icons/youtubemusic.png"
+403 RCDATA "icons/soundcloud.png"
+410 RCDATA "fonts/SixCaps.ttf"
+411 RCDATA "fonts/Caprasimo-Regular.ttf"
+420 RCDATA "stage/stage.js"
+430 RCDATA "icons/ai_claude.png"
+431 RCDATA "icons/ai_chatgpt.png"

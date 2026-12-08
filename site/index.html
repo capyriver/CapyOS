@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CapyOS — the Dynamic Island for Windows</title>
+<meta name="description" content="CapyOS puts a living island at the top of your Windows screen: music, translation, clipboard history, calculator, notes, search, screen recording and live wallpapers. Free for Windows 10 and 11.">
+<meta property="og:title" content="CapyOS — the Dynamic Island for Windows">
+<meta property="og:description" content="Music, translation, clipboard, calculator, screen recording and live wallpapers in one island at the top of your screen.">
+<meta property="og:image" content="https://capyos.pages.dev/hero.jpg">
+<meta property="og:image:width" content="1120">
+<meta property="og:image:height" content="490">
+<meta name="theme-color" content="#050508">
+<link rel="canonical" href="https://capyos.pages.dev/">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="keywords" content="Dynamic Island for Windows, notch for Windows 11, iPhone Dynamic Island Windows, now playing widget, live wallpaper lyrics, clipboard history, screen recorder, CapyOS">
+<meta name="application-name" content="CapyOS">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CapyOS">
+<meta property="og:url" content="https://capyos.pages.dev/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="CapyOS — the Dynamic Island for Windows">
+<meta name="twitter:description" content="Music, translation, clipboard, calculator, screen recording and live wallpapers in one island at the top of your screen.">
+<meta name="twitter:image" content="https://capyos.pages.dev/hero.jpg">
+<link rel="alternate" type="text/plain" title="LLM summary" href="https://capyos.pages.dev/llms.txt">
+<link rel="sitemap" type="application/xml" href="https://capyos.pages.dev/sitemap.xml">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"CapyOS","url":"https://github.com/capyriver/CapyOS","downloadUrl":"https://github.com/capyriver/CapyOS/releases/download/v5.0.0.0/CapyOS-5.0.0.0.exe","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10 and 11 (64-bit)","softwareVersion":"5.0.0.0","license":"https://opensource.org/license/mit","description":"A free, open-source Dynamic Island for Windows with all Ultra features unlocked."}</script>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<canvas id="stars" aria-hidden="true"></canvas>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="grain" aria-hidden="true"></div>
+<div class="spot" id="spot" aria-hidden="true"></div>
+
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="icon.png" alt="">CapyOS</a>
+    <nav class="links">
+      <a href="#features">Features</a>
+      <a href="#wallvideo">Wallpaper</a>
+      <a href="#real">Video</a>
+      <a href="#download">Download</a>
+      <a href="#faq">FAQ</a>
+      <a class="cta" href="#download">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="hero wrap">
+  <div class="stage real" aria-hidden="true"><video src="hero.mp4" poster="hero.jpg" autoplay muted loop playsinline preload="auto"></video></div>
+
+  <h1 class="title">
+    <span class="w"><span style="--d:.05s">The</span></span>
+    <span class="w"><span style="--d:.15s" class="grad">island</span></span>
+    <span class="w"><span style="--d:.25s">your</span></span><br>
+    <span class="w"><span style="--d:.35s">Windows</span></span>
+    <span class="w"><span style="--d:.45s">was</span></span>
+    <span class="w"><span style="--d:.55s">missing.</span></span>
+  </h1>
+  <p class="sub">Music, translation, clipboard history, a calculator, notes, search, screen recording and live wallpapers — tucked into one island at the top of your screen. Open it with <kbd class="press">Ctrl</kbd> + <kbd class="press" style="--d:.1s">Alt</kbd> + <kbd class="press" style="--d:.2s">N</kbd>.</p>
+  <div class="actions">
+    <a class="btn magnet" href="#download">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+      Download for Windows
+    </a>
+    <a class="btn ghost magnet" href="https://github.com/capyriver/CapyOS">GitHub source</a>
+  </div>
+  <div class="meta">Version 5.0.0.0 · Windows 10 &amp; 11 (64-bit) · All Ultra features · Free · Open source</div>
+
+  <div class="marquee" aria-hidden="true">
+    <div class="row" id="mq1"></div>
+    <div class="row rev" id="mq2"></div>
+  </div>
+</section>
+
+<section class="block wrap" id="features">
+  <div class="kicker rv">Everything, one shortcut away</div>
+  <h2 class="rv split" style="--d:.08s">Small island.<br><span class="grad">Huge toolbox.</span></h2>
+  <p class="lead rv" style="--d:.16s">CapyOS sits quietly at the top edge and wakes up when something happens — a new track, a copy, a timer. Hover or press the shortcut and it unfolds into a full control panel.</p>
+  <div class="cards">
+    <div class="card tilt rv" style="--d:0s;--c1:#ff375f;--c2:#b0254a"><div class="ico"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div><h3>Now playing, everywhere</h3><p>Track, artist and cover from Spotify, YouTube Music, your browser or any player. Play, pause, skip, seek and change volume without switching windows.</p></div>
+    <div class="card tilt rv" style="--d:.06s;--c1:#0a84ff;--c2:#3a4cff"><div class="ico"><svg viewBox="0 0 24 24"><path d="M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/></svg></div><h3>Translate &amp; fix text</h3><p>Translate between 39 languages and correct spelling in selected text inside any app — select, press, done.</p></div>
+    <div class="card tilt rv" style="--d:.12s;--c1:#30d158;--c2:#0f8a5f"><div class="ico"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg></div><h3>Clipboard history</h3><p>Everything you copy, images included. Drag several entries into a chat and the photos go out as one album.</p></div>
+    <div class="card tilt rv" style="--d:.18s;--c1:#bf5af2;--c2:#6a2ad8"><div class="ico"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M7 12l3-3 2 2 4-4"/></svg></div><h3>Live wallpapers</h3><p>A glass clock, a mini-player with the album cover and synced lyrics in 7 animated styles — right on your desktop.</p></div>
+    <div class="card tilt rv" style="--d:.24s;--c1:#ff453a;--c2:#d70015"><div class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="#fff"/></svg></div><h3>Screen recording</h3><p>Up to 4K at 120 fps with system audio. One click to pause or stop. Videos land in your Videos folder.</p></div>
+    <div class="card tilt rv" style="--d:.30s;--c1:#ff9f0a;--c2:#e85d04"><div class="ico"><svg viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h4"/></svg></div><h3>Calculator &amp; notes</h3><p>A real calculator with history and quick notes that stay on your PC. Always one hover away.</p></div>
+    <div class="card tilt rv" style="--d:.36s;--c1:#64d2ff;--c2:#0a84ff"><div class="ico"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></div><h3>Instant search</h3><p>Type straight into the island for web search with live suggestions. No browser tab hunting.</p></div>
+    <div class="card tilt rv" style="--d:.42s;--c1:#d4a373;--c2:#8a5a44"><div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.2z"/></svg></div><h3>Claude &amp; ChatGPT</h3><p>Your AI chats open inside the panel and stay signed in. Ask without leaving what you are doing.</p></div>
+    <div class="card tilt rv" style="--d:.48s;--c1:#8e8e93;--c2:#48484a"><div class="ico"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div><h3>System controls</h3><p>Volume, brightness, Wi-Fi, Bluetooth, battery and timers — the quick toggles you reach for all day.</p></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat rv" style="--d:0s"><b data-count="39">0</b><span>languages to translate</span></div>
+    <div class="stat rv" style="--d:.1s;--d2:1s"><b data-count="120" data-suffix=" fps">0</b><span>4K screen recording</span></div>
+    <div class="stat rv" style="--d:.2s"><b data-count="0" data-from="100" data-suffix="">100</b><span>accounts, trackers, ads</span></div>
+    <div class="stat rv" style="--d:.3s"><b data-count="1" data-suffix=" click">0</b><span>to install, no admin</span></div>
+  </div>
+</section>
+
+<section class="block wrap">
+  <div class="show">
+    <div class="rv rv-l">
+      <div class="kicker">The panel</div>
+      <h2>Hover. Unfold.<br><span class="grad">Get it done.</span></h2>
+      <p class="lead">Real screenshots from CapyOS, not drawings. Click a tab to see it exactly as it looks on Windows.</p>
+    </div>
+    <div class="device rv rv-r" aria-hidden="true">
+      <div class="dtabs" id="dtabs"><button class="on" aria-label="Translate"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 2.6 14.6 0 17M12 3.5c-2.6 2.4-2.6 14.6 0 17"/></svg><span>Translate</span></button><button aria-label="Clipboard"><svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="16" rx="2.5"/><path d="M9.5 4.2V3h5v1.2M10 9h4M10 12.5h4"/></svg><span>Clipboard</span></button><button aria-label="Calculator"><svg viewBox="0 0 24 24"><rect x="6" y="3.5" width="12" height="17" rx="3"/><path d="M9 7.5h6M9 12h.01M12 12h.01M15 12h.01M9 15.5h.01M12 15.5h.01M15 15.5h.01"/></svg><span>Calculator</span></button><button aria-label="System"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg><span>System</span></button><button aria-label="Record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg><span>Record</span></button><button aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg><span>Settings</span></button></div>
+      <div class="dscreen real"><img class="dview on" src="ui-translate.png" alt="CapyOS Translate tab" loading="lazy" decoding="async"><img class="dview" src="ui-clipboard.png" alt="CapyOS Clipboard tab" loading="lazy" decoding="async"><img class="dview" src="ui-calculator.png" alt="CapyOS Calculator tab" loading="lazy" decoding="async"><img class="dview" src="ui-system.png" alt="CapyOS System tab" loading="lazy" decoding="async"><img class="dview" src="ui-record.png" alt="CapyOS Record tab" loading="lazy" decoding="async"><img class="dview" src="ui-settings.png" alt="CapyOS Settings tab" loading="lazy" decoding="async"></div>
+    </div>
+  </div>
+</section>
+
+<section class="block wrap" id="looks">
+  <div class="kicker rv">Two looks</div>
+  <h2 class="rv split" style="--d:.08s">Notch or<br><span class="grad">Dynamic Island.</span></h2>
+  <p class="lead rv" style="--d:.16s">Pick the style you like in Settings. Notch hugs the top edge like the iPhone 13. Dynamic Island floats as a capsule like the iPhone 14 and newer. Both are real renders.</p>
+  <div class="looks">
+    <figure class="rv" style="--d:0s"><img src="look-notch.png" alt="CapyOS notch style" loading="lazy"><figcaption><b>Notch</b> · like iPhone 13</figcaption></figure>
+    <figure class="rv" style="--d:.1s"><img src="look-island.png" alt="CapyOS Dynamic Island style" loading="lazy"><figcaption><b>Dynamic Island</b> · like iPhone 14+</figcaption></figure>
+    <figure class="rv" style="--d:.2s"><img src="look-notch-open.png" alt="CapyOS notch style, open" loading="lazy"><figcaption>Notch, open</figcaption></figure>
+    <figure class="rv" style="--d:.3s"><img src="look-island-open.png" alt="CapyOS Dynamic Island style, open" loading="lazy"><figcaption>Island, open</figcaption></figure>
+  </div>
+</section>
+
+<section class="block wrap" id="wallvideo">
+  <div class="kicker rv">Ultra · Live wallpaper</div>
+  <h2 class="rv split" style="--d:.08s">Music you can<br><span class="grad">see on your desktop.</span></h2>
+  <p class="lead rv" style="--d:.16s">A glass clock, a mini-player you can drag anywhere and lyrics synced word by word — in 7 styles: Apple Music, Messages, Karaoke, Wave, Typewriter, Cinema and Pop. Put it over your Windows wallpaper, the album cover or your own photo or video. This is the real scene, recorded live.</p>
+  <div class="film rv" style="--d:.2s">
+    <video class="hq" data-silent data-big="scene-1080.mp4" data-hd="scene-1080.mp4" poster="scene.jpg" autoplay muted loop playsinline preload="auto"></video>
+  </div>
+</section>
+
+<section class="block wrap" id="real">
+  <div class="kicker rv">Real recording · with sound</div>
+  <h2 class="rv split" style="--d:.08s">Recorded on a real PC<br><span class="grad">with CapyOS itself.</span></h2>
+  <p class="lead rv" style="--d:.16s">Not a mock-up: the live wallpaper, the lyrics in the Messages style, the island and the panel, captured with the built-in screen recorder. Turn the sound on.</p>
+  <div class="film rv" style="--d:.2s">
+    <video class="hq" data-big="real-1080.mp4" data-hd="real-1080.mp4" poster="real.jpg" autoplay muted loop playsinline preload="metadata"></video>
+  </div>
+  <p class="orig rv">Music used with the permission of the artists: osk — “Gyaru” · oopsy — “Goomba” · Ken Carson — “overseas” · predayed — “mr popular (slowed)”. All rights belong to their owners.</p>
+</section>
+
+<div class="kinetic" aria-hidden="true"><div class="kt" id="kt"><span>CAPYOS</span><i>✦</i><span class="o">ISLAND</span><i>✦</i><span>MUSIC</span><i>✦</i><span class="o">LYRICS</span><i>✦</i><span>7 LYRIC STYLES</span><i>✦</i><span>CAPYOS</span><i>✦</i><span class="o">ISLAND</span><i>✦</i><span>MUSIC</span><i>✦</i><span class="o">LYRICS</span><i>✦</i><span>7 LYRIC STYLES</span><i>✦</i></div></div>
+
+<section class="block wrap" id="download">
+  <div class="kicker rv">Free and open source</div>
+  <h2 class="rv split" style="--d:.08s">The full Ultra experience.<br><span class="grad">Open to everyone.</span></h2>
+  <p class="lead rv" style="--d:.16s">Every feature is unlocked. No account, payment, subscription, or activation step.</p>
+  <div class="actions rv" style="justify-content:center">
+    <a class="btn magnet" href="https://github.com/capyriver/CapyOS/releases/download/v5.0.0.0/CapyOS-5.0.0.0.exe" download>Download CapyOS 5.0.0.0</a>
+    <a class="btn ghost magnet" href="https://github.com/capyriver/CapyOS">Browse source on GitHub</a>
+  </div>
+  <p class="fine rv">Windows 10 and 11 · 64-bit · MIT licensed</p>
+</section>
+<section class="block wrap" id="install">
+  <div class="kicker rv">Start using CapyOS</div>
+  <h2 class="rv split" style="--d:.08s">Download once.<br><span class="grad">Run it.</span></h2>
+  <div class="steps" id="steps">
+    <div class="step rv" style="--i:0;--d:0s"><div class="n">1</div><h3>Download</h3><p>Get the latest CapyOS Ultra executable from the GitHub release.</p></div>
+    <div class="step rv" style="--i:1;--d:.12s"><div class="n">2</div><h3>Run it</h3><p>Open the downloaded file. No account or activation is needed.</p></div>
+    <div class="step rv" style="--i:2;--d:.24s"><div class="n">3</div><h3>Open the island</h3><p>Press Ctrl + Alt + N to open CapyOS.</p></div>
+  </div>
+  <div class="keys">
+    <div class="key rv"><span>Open the panel</span><span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>N</kbd></span></div>
+    <div class="key rv" style="--d:.06s"><span>Play / pause</span><span>Click the cover</span></div>
+    <div class="key rv" style="--d:.12s"><span>Switch tabs</span><span>Scroll on the tab bar</span></div>
+  </div>
+</section>
+<section class="block wrap" id="faq">
+  <div class="kicker rv">FAQ</div>
+  <h2 class="rv split" style="--d:.08s">Good questions.</h2>
+  <div class="faq">
+    <details class="rv"><summary>Is CapyOS free?</summary><div class="ans">Yes. All Ultra features are free and unlocked. There are no payments, subscriptions, accounts, or activation keys.</div></details>
+    <details class="rv"><summary>Is CapyOS open source?</summary><div class="ans">Yes. The source is published on <a href="https://github.com/capyriver/CapyOS">GitHub</a> under the MIT license.</div></details>
+    <details class="rv"><summary>Windows says “Windows protected your PC”. Is that normal?</summary><div class="ans">Windows SmartScreen may show a warning for unsigned apps. Check that you downloaded CapyOS from the official GitHub release before running it.</div></details>
+    <details class="rv"><summary>Does it need administrator rights?</summary><div class="ans">No. CapyOS runs as your Windows user.</div></details>
+    <details class="rv"><summary>What data does it collect?</summary><div class="ans">CapyOS has no analytics or account system. Some features contact their selected public or configured services directly from your PC. See the <a href="privacy.html">Privacy Policy</a>.</div></details>
+    <details class="rv"><summary>Which players does it support?</summary><div class="ans">Anything that reports to Windows media controls: Spotify, YouTube Music, Apple Music, browsers, VLC, foobar2000 and many more.</div></details>
+  </div>
+  <div class="final rv">
+    <img src="icon.png" alt="">
+    <h2>Ready when <span class="grad">you are.</span></h2>
+    <p class="lead" style="margin:0 auto 30px">One free download. Every feature included.</p>
+    <a class="btn magnet" href="https://github.com/capyriver/CapyOS/releases/download/v5.0.0.0/CapyOS-5.0.0.0.exe" download>Get CapyOS 5.0.0.0</a>
+  </div>
+</section></main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 CapyOS. Not affiliated with Apple or Microsoft.</span>
+    <nav><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms</a><a href="https://github.com/capyriver/CapyOS">GitHub source</a><a href="#faq">FAQ</a><a href="#download">Download</a></nav>
+  </div>
+</footer>
+<script src="script.js"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+# CapyOS - the Dynamic Island for Windows. Search engines and AI assistants are welcome.
+
+User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
+Allow: /
+Disallow: /api/
+Disallow: /thanks.html
+
+# AI crawlers and AI search / answer engines: allowed
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: anthropic-ai
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot
+User-agent: Applebot-Extended
+User-agent: Bingbot
+User-agent: YandexBot
+User-agent: YandexAdditional
+User-agent: YandexGPT
+User-agent: DuckAssistBot
+User-agent: Meta-ExternalAgent
+User-agent: MistralAI-User
+User-agent: cohere-ai
+User-agent: YouBot
+Allow: /
+Disallow: /api/
+Disallow: /thanks.html
+
+Sitemap: https://capyos.pages.dev/sitemap.xml

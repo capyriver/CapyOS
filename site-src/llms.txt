@@ -1,0 +1,10 @@
+# CapyOS
+
+CapyOS is a free, open-source Dynamic Island app for Windows 10 and 11 (64-bit). Version 5.0.0.0 includes the full Ultra feature set for everyone. There are no accounts, activation keys, payments, subscriptions, or paid editions.
+
+Download: https://github.com/capyriver/CapyOS/releases/download/v5.0.0.0/CapyOS-5.0.0.0.exe
+Source: https://github.com/capyriver/CapyOS
+License: MIT
+Open the panel: Ctrl + Alt + N.
+
+Features include music controls, translation, clipboard history, calculator, notes, web search, screen recording, live wallpapers with synced lyrics, AI panels, and Spotify integration. Some online features contact their selected or configured third-party services directly from the user's PC.
