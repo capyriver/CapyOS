@@ -46,6 +46,21 @@ jobs:
             --desktop-file linux/capyos-linux.desktop \
             --icon-file capyos-linux.png \
             --output appimage
+      - name: Smoke run AppImage under a virtual X11 display
+        run: |
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          set +e
+          APPIMAGE_EXTRACT_AND_RUN=1 LIBGL_ALWAYS_SOFTWARE=1 \
+            timeout --signal=TERM --kill-after=3s 8s \
+            xvfb-run -a ./CapyOS-Linux-x86_64-preview.AppImage \
+            >appimage-smoke.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 124 ]; then
+            cat appimage-smoke.log
+            echo "AppImage exited unexpectedly with status $status" >&2
+            exit 1
+          fi
       - name: Package preview binary
         run: |
           mkdir -p package
