@@ -7,7 +7,12 @@
 <p align="center"><strong>A small island for Windows. A surprisingly useful toolbox.</strong><br />Music · translation · clipboard · calculator · notes · recording · live wallpapers</p>
 
 <p align="center">
-  <a href="https://github.com/capyriver/CapyOS/releases/latest">⬇ Download CapyOS</a> &nbsp;·&nbsp;
+  <a href="https://github.com/capyriver/CapyOS/releases/latest/download/CapyOS-5.0.0.0.exe"><img src="https://img.shields.io/badge/DOWNLOAD-EXE%20FOR%20WINDOWS-D98A3D?style=for-the-badge&amp;logo=windows&amp;logoColor=white" alt="Download CapyOS for Windows" /></a><br />
+  Windows 10/11 · x64 · 2.21 MB · no installer
+</p>
+
+<p align="center">
+  <a href="https://github.com/capyriver/CapyOS/releases/latest/download/CapyOS-5.0.0.0.exe">⬇ Direct EXE download</a> &nbsp;·&nbsp;
   <a href="#features">✨ Features</a> &nbsp;·&nbsp;
   <a href="#gallery">🖼 Gallery</a> &nbsp;·&nbsp;
   <a href="#faq">❔ FAQ</a> &nbsp;·&nbsp;
@@ -38,9 +43,9 @@ CapyOS brings a lively **Dynamic Island** to the top of your Windows desktop. It
 
 ### ⬇ Get CapyOS
 
-**[Download the latest CapyOS release](https://github.com/capyriver/CapyOS/releases/latest)** · Windows 10/11 · 64-bit · no installer required.
+**[Download CapyOS 5.0.0.0.exe](https://github.com/capyriver/CapyOS/releases/latest/download/CapyOS-5.0.0.0.exe)** · Windows 10/11 · 64-bit · 2.21 MB · no installer required.
 
-1. Download `CapyOS-5.0.0.0.exe` from the release page.
+1. Download the EXE.
 2. Open it.
 3. Press **Ctrl + Alt + N** to open the island.
 
@@ -98,9 +103,9 @@ CapyOS добавляет **Dynamic Island** в верхнюю часть раб
 
 ### ⬇ Скачать CapyOS
 
-**[Скачать последнюю версию CapyOS](https://github.com/capyriver/CapyOS/releases/latest)** · Windows 10/11 · 64-бит · установка не нужна.
+**[Скачать CapyOS 5.0.0.0.exe](https://github.com/capyriver/CapyOS/releases/latest/download/CapyOS-5.0.0.0.exe)** · Windows 10/11 · 64-бит · 2,21 МБ · установка не нужна.
 
-1. Скачайте `CapyOS-5.0.0.0.exe` со страницы релиза.
+1. Скачайте EXE-файл.
 2. Запустите файл.
 3. Нажмите **Ctrl + Alt + N**, чтобы открыть остров.
 
@@ -154,9 +159,9 @@ CapyOS 将灵动的 **Dynamic Island** 带到 Windows 桌面顶部。它平时�
 
 ### ⬇ 下载 CapyOS
 
-**[下载最新版 CapyOS](https://github.com/capyriver/CapyOS/releases/latest)** · Windows 10/11 · 64 位 · 无需安装。
+**[直接下载 CapyOS 5.0.0.0.exe](https://github.com/capyriver/CapyOS/releases/latest/download/CapyOS-5.0.0.0.exe)** · Windows 10/11 · 64 位 · 2.21 MB · 无需安装。
 
-1. 在发布页面下载 `CapyOS-5.0.0.0.exe`。
+1. 下载 EXE 文件。
 2. 运行文件。
 3. 按 **Ctrl + Alt + N** 打开灵动岛。
 
@@ -210,9 +215,9 @@ CapyOS Windows жұмыс үстелінің жоғарғы бөлігіне **D
 
 ### ⬇ CapyOS жүктеу
 
-**[CapyOS бағдарламасының соңғы нұсқасын жүктеу](https://github.com/capyriver/CapyOS/releases/latest)** · Windows 10/11 · 64-бит · орнатқыш қажет емес.
+**[CapyOS 5.0.0.0.exe файлын тікелей жүктеу](https://github.com/capyriver/CapyOS/releases/latest/download/CapyOS-5.0.0.0.exe)** · Windows 10/11 · 64-бит · 2,21 МБ · орнатқыш қажет емес.
 
-1. Шығарылым бетінен `CapyOS-5.0.0.0.exe` файлын жүктеңіз.
+1. EXE файлын жүктеңіз.
 2. Файлды іске қосыңыз.
 3. Аралды ашу үшін **Ctrl + Alt + N** пернелерін басыңыз.
 
