@@ -2,8 +2,9 @@
 
 This is a native Linux app; it does not run the Windows executable through Wine.
 The current preview contains a local calculator, notes stored under the user's
-XDG data directory, and translation sent directly to Google Translate. It does
-not yet have feature parity with the Windows edition.
+XDG data directory, translation sent directly to Google Translate, and optional
+in-memory clipboard history. It does not yet have feature parity with the
+Windows edition.
 
 ## Build
 
@@ -27,4 +28,5 @@ AppImage or Flatpak.
 | Calculator | Implemented; calculations stay local |
 | Notes | Implemented; stored locally |
 | Translation | Implemented; sends text directly to Google Translate |
-| Media controls, clipboard history, screen recording, live wallpapers, global shortcut | Not ported yet |
+| Clipboard history | Optional; text only, not saved to disk, cleared on exit |
+| Media controls, screen recording, live wallpapers, global shortcut | Not ported yet |

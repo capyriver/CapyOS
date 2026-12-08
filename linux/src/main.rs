@@ -5,6 +5,7 @@ use std::{
     path::PathBuf,
     sync::mpsc::{self, Receiver, Sender},
     thread,
+    time::Instant,
 };
 
 #[derive(Default, Serialize, Deserialize)]
@@ -16,6 +17,7 @@ struct SavedState {
 enum Page {
     Home,
     Translate,
+    Clipboard,
     Calculator,
     Notes,
 }
@@ -28,6 +30,10 @@ struct CapyLinux {
     translate_status: String,
     translate_tx: Sender<Result<String, String>>,
     translate_rx: Receiver<Result<String, String>>,
+    clipboard: Option<arboard::Clipboard>,
+    clipboard_enabled: bool,
+    clipboard_history: Vec<String>,
+    clipboard_next_poll: Instant,
     expression: String,
     calc_result: String,
     notes: String,
@@ -50,6 +56,10 @@ impl CapyLinux {
             translate_status: String::new(),
             translate_tx,
             translate_rx,
+            clipboard: None,
+            clipboard_enabled: false,
+            clipboard_history: Vec::new(),
+            clipboard_next_poll: Instant::now(),
             expression: String::new(),
             calc_result: String::new(),
             notes,
@@ -84,6 +94,7 @@ impl CapyLinux {
         for (page, label) in [
             (Page::Home, "⌂  Home"),
             (Page::Translate, "文  Translate"),
+            (Page::Clipboard, "▣  Clipboard"),
             (Page::Calculator, "＋  Calculator"),
             (Page::Notes, "▤  Notes"),
         ] {
@@ -104,6 +115,8 @@ impl CapyLinux {
         ui.horizontal_wrapped(|ui| {
             feature_card(ui, "Calculator", "Fast local calculations");
             feature_card(ui, "Notes", "Private notes stored on this device");
+            feature_card(ui, "Translate", "Translate text on demand");
+            feature_card(ui, "Clipboard", "Opt-in, temporary text history");
         });
         ui.add_space(20.0);
         ui.label(egui::RichText::new("Linux support status").strong());
@@ -138,6 +151,73 @@ impl CapyLinux {
             ui.add_space(8.0);
             ui.label(egui::RichText::new(&self.calc_result).size(24.0).strong());
         }
+    }
+
+    fn clipboard_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Clipboard history");
+        ui.label("History stays in memory and is cleared when CapyOS closes.");
+        ui.horizontal(|ui| {
+            let label = if self.clipboard_enabled { "Stop watching" } else { "Start watching" };
+            if ui.button(label).clicked() {
+                if self.clipboard_enabled {
+                    self.clipboard_enabled = false;
+                } else {
+                    match arboard::Clipboard::new() {
+                        Ok(clipboard) => {
+                            self.clipboard = Some(clipboard);
+                            self.clipboard_enabled = true;
+                            self.clipboard_next_poll = Instant::now();
+                            self.notice = String::from("Clipboard history is on. Only new text is collected while enabled.");
+                        }
+                        Err(error) => self.notice = format!("Clipboard unavailable: {error}"),
+                    }
+                }
+            }
+            if ui.button("Clear history").clicked() {
+                self.clipboard_history.clear();
+            }
+        });
+        if self.clipboard_enabled && Instant::now() >= self.clipboard_next_poll {
+            self.clipboard_next_poll = Instant::now() + std::time::Duration::from_millis(700);
+            if let Some(clipboard) = &mut self.clipboard {
+                if let Ok(text) = clipboard.get_text() {
+                    if !text.trim().is_empty()
+                        && self.clipboard_history.first() != Some(&text)
+                        && text.chars().count() <= 10_000
+                    {
+                        self.clipboard_history.insert(0, text);
+                        self.clipboard_history.truncate(30);
+                    }
+                }
+            }
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(700));
+        }
+        ui.add_space(12.0);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let mut selected = None;
+            for (index, item) in self.clipboard_history.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(item.chars().take(180).collect::<String>()).monospace(),
+                    );
+                    if ui.button("Copy").clicked() {
+                        selected = Some(index);
+                    }
+                });
+                ui.separator();
+            }
+            if let Some(index) = selected {
+                if let (Some(clipboard), Some(item)) =
+                    (&mut self.clipboard, self.clipboard_history.get(index))
+                {
+                    self.notice = match clipboard.set_text(item.clone()) {
+                        Ok(()) => String::from("Copied to clipboard."),
+                        Err(error) => format!("Could not copy: {error}"),
+                    };
+                }
+            }
+        });
     }
 
     fn calculate(&mut self) {
@@ -235,6 +315,7 @@ impl eframe::App for CapyLinux {
             ui.vertical(|ui| match self.page {
                 Page::Home => self.home(ui),
                 Page::Translate => self.translate(ui),
+                Page::Clipboard => self.clipboard_page(ui),
                 Page::Calculator => self.calculator(ui),
                 Page::Notes => self.notes(ui),
             });
