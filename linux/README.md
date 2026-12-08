@@ -17,8 +17,10 @@ cargo build --manifest-path linux/Cargo.toml --release
 ```
 
 The window uses eframe/winit and enables both X11 and Wayland backends. Ubuntu
-24.04 x86_64 is the CI build target. The app has not yet been packaged as an
-AppImage or Flatpak.
+22.04 x86_64 is the CI build target. Each successful Linux build publishes a
+preview AppImage in the [GitHub Actions workflow](https://github.com/capyriver/CapyOS/actions/workflows/linux.yml).
+Mark the file executable and run it. AppImages use FUSE on many distributions;
+if FUSE is unavailable, run the file with `--appimage-extract-and-run`.
 
 ## Feature status
 

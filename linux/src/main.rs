@@ -470,9 +470,7 @@ fn query_media() -> MediaSnapshot {
             .and_then(|metadata| metadata.artists())
             .map(|artists| artists.join(", "))
             .unwrap_or_default(),
-        player: player
-            .identity()
-            .unwrap_or_else(|_| String::from("Media player")),
+        player: player.identity().to_owned(),
         playback: player
             .get_playback_status()
             .map(|status| format!("{status:?}"))

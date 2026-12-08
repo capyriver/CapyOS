@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   build-linux-x86_64:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux windowing dependencies
@@ -32,6 +32,20 @@ jobs:
         run: cargo check --manifest-path linux/Cargo.toml --locked
       - name: Build Linux client
         run: cargo build --manifest-path linux/Cargo.toml --release --locked
+      - name: Package AppImage preview
+        run: |
+          curl --fail --location --silent --show-error \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+            --output linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage
+          cp site-src/icon.png capyos-linux.png
+          APPIMAGE_EXTRACT_AND_RUN=1 LDAI_OUTPUT=CapyOS-Linux-x86_64-preview.AppImage \
+            ./linuxdeploy-x86_64.AppImage \
+            --appdir AppDir \
+            --executable linux/target/release/capyos-linux \
+            --desktop-file linux/capyos-linux.desktop \
+            --icon-file capyos-linux.png \
+            --output appimage
       - name: Package preview binary
         run: |
           mkdir -p package
@@ -40,6 +54,8 @@ jobs:
           tar -C package -czf CapyOS-linux-x86_64-preview.tar.gz .
       - uses: actions/upload-artifact@v4
         with:
-          name: CapyOS-linux-x86_64-preview
-          path: CapyOS-linux-x86_64-preview.tar.gz
+          name: CapyOS-Linux-x86_64-preview
+          path: |
+            CapyOS-Linux-x86_64-preview.AppImage
+            CapyOS-linux-x86_64-preview.tar.gz
           if-no-files-found: error

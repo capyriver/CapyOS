@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=CapyOS for Linux
+Exec=capyos-linux
+Icon=capyos-linux
+Categories=Utility;
+Terminal=false
