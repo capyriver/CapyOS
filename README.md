@@ -1,42 +1,69 @@
-<p align="center"><img src="assets/readme/capy-heart.svg" width="54" height="54" alt="Capybara mascot" /> <img src="assets/readme/capy-rocket.svg" width="38" height="38" alt="Capybara rocket" /></p>
+<p align="center">
+  <img src="assets/readme/capy-heart.svg" width="56" height="56" alt="CapyOS capybara mascot" />
+</p>
 
-<h1 align="center">CapyOS for Windows</h1>
+<h1 align="center">CapyOS</h1>
 
-<p align="center">A little Dynamic Island for your desktop.<br />Music, translation, clipboard, calculator, notes, recording and live wallpapers.</p>
+<p align="center"><img src="assets/readme/banner-en.svg" width="100%" alt="A little island. Big possibilities." /></p>
 
-## [⬇️ DOWNLOAD EXE / СКАЧАТЬ EXE — 2.21 MB](https://github.com/capyriver/CapyOS/releases/latest/download/CapyOS-5.0.0.0.exe)
+<p align="center">
+  <strong>A small island for Windows. A surprisingly useful toolbox.</strong><br />
+  Music · translation · clipboard · calculator · notes · recording · live wallpapers
+</p>
 
-**Windows 10/11 · x64 · no installer · all Ultra features unlocked.** Все функции Ultra включены.
+<p align="center">
+  <a href="https://github.com/capyriver/CapyOS/releases/latest"><img src="https://img.shields.io/github/v/release/capyriver/CapyOS?label=latest%20release&color=d88745" alt="Latest release" /></a>
+  <a href="https://github.com/capyriver/CapyOS/actions/workflows/linux.yml"><img src="https://img.shields.io/github/actions/workflow/status/capyriver/CapyOS/linux.yml?branch=feat/linux-native-client&label=Linux%20preview" alt="Linux preview build status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-cb7951" alt="MIT license" /></a>
+</p>
 
-1. Download the EXE above.
+## ⬇️ Get CapyOS for Windows
+
+<p align="center">
+  <a href="https://github.com/capyriver/CapyOS/releases/latest/download/CapyOS-5.0.0.0.exe"><strong>⬇️ DOWNLOAD EXE FOR WINDOWS</strong></a><br />
+  Windows 10/11 · x64 · single EXE · no installer
+</p>
+
+1. Download the EXE from the link above.
 2. Open it.
 3. Press **Ctrl + Alt + N**.
 
-**Download → run → Ctrl+Alt+N.** Скачай → запусти → нажми **Ctrl + Alt + N**. Без аккаунта, ключа и оплаты.
+No account, key, payment, or subscription required. The full Ultra feature set is included. The source is available under the [MIT license](LICENSE).
 
-<p><img src="assets/readme/capy-globe.svg" width="22" height="22" alt="" /> <strong>Language:</strong> <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.kk.md">Қазақша</a></p>
+> **Linux:** a separate native preview is available from the [latest successful Linux build](https://github.com/capyriver/CapyOS/actions/workflows/linux.yml). Download the `CapyOS-Linux-x86_64-preview` artifact, extract the ZIP, then run the AppImage. The Linux client is still a preview and does not include every Windows feature. [Linux details](linux/README.md).
 
-### <img src="assets/readme/capy-rocket.svg" width="24" height="24" alt="" /> What you get
+## ✨ What’s inside
 
 - Music controls for compatible Windows players.
 - Translation and text correction in 39 languages.
-- Clipboard history, calculator, notes and web search.
+- Clipboard history, calculator, notes, and web search.
 - Live wallpapers with synced lyrics, plus screen recording.
 
 <p align="center"><img src="assets/readme/capyos-preview.gif" width="100%" alt="CapyOS island and control panel in action" /></p>
 
-<p align="center"><img src="site-src/ui-translate.png" width="49%" alt="CapyOS translate panel" /> <img src="site-src/ui-settings.png" width="49%" alt="CapyOS settings panel" /></p>
+<p align="center"><img src="site-src/ui-translate.png" width="49%" alt="CapyOS translation panel" /> <img src="site-src/ui-settings.png" width="49%" alt="CapyOS settings panel" /></p>
 
-### <img src="assets/readme/capy-question.svg" width="24" height="24" alt="" /> FAQ
+## 🚀 Quick links
 
-<details><summary>Is everything free?</summary><p>Yes. The full Ultra feature set is included in this open-source version.</p></details>
-<details><summary>Does CapyOS send data to the project?</summary><p>No project account or analytics. Settings, notes and clipboard history stay on your PC. Online features send their request directly to the service you choose or configure.</p></details>
-<details><summary>Why does Windows show a SmartScreen warning?</summary><p>This EXE is not code-signed. Download it from this repository and verify the SHA-256 on the release page if you want to check the file.</p></details>
+- [Latest release](https://github.com/capyriver/CapyOS/releases/latest)
+- [Features](#whats-inside)
+- [Screenshots and animation](#whats-inside)
+- [FAQ](#faq)
+- [Build from source](#build-from-source)
+- [Linux preview and build notes](linux/README.md)
 
-<details><summary>Building from source</summary>
+## 🌍 Read this in your language
+
+[Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Қазақша](README.kk.md)
+
+## FAQ
+
+<details><summary>Is everything free?</summary><p>Yes. The full Ultra feature set is included in the public build. No account, payment, subscription, or activation key is needed.</p></details>
+<details><summary>Does CapyOS send data to the project?</summary><p>There is no project account or analytics. Some online features send requests directly to the service they use or that you configure. See the app and service documentation for details.</p></details>
+<details><summary>Why does Windows show a SmartScreen warning?</summary><p>The EXE may not be code-signed. Download it from the official <a href="https://github.com/capyriver/CapyOS/releases/latest">GitHub Releases</a> page and review the release details before opening it.</p></details>
+
+## Build from source
 
 Install stable Rust for Windows MSVC, then run `./build.ps1` in PowerShell. The EXE appears in `dist/`.
-
-</details>
 
 **License:** [MIT](LICENSE). Third-party components retain their own licenses.
