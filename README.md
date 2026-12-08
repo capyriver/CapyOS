@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/readme/capy-heart.svg" width="64" height="64" alt="Capybara mascot" /></p>
+<p align="center"><img src="assets/readme/capy-heart.svg" width="54" height="54" alt="Capybara mascot" /> <img src="assets/readme/capy-rocket.svg" width="38" height="38" alt="Capybara rocket" /></p>
 
 <h1 align="center">CapyOS for Windows</h1>
 
@@ -14,9 +14,9 @@
 
 **Download → run → Ctrl+Alt+N.** Скачай → запусти → нажми **Ctrl + Alt + N**. Без аккаунта, ключа и оплаты.
 
-**Language:** [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Қазақша](README.kk.md)
+<p><img src="assets/readme/capy-globe.svg" width="22" height="22" alt="" /> <strong>Language:</strong> <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.kk.md">Қазақша</a></p>
 
-### 🦫 What you get
+### <img src="assets/readme/capy-rocket.svg" width="24" height="24" alt="" /> What you get
 
 - Music controls for compatible Windows players.
 - Translation and text correction in 39 languages.
@@ -40,4 +40,3 @@ Install stable Rust for Windows MSVC, then run `./build.ps1` in PowerShell. The 
 </details>
 
 **License:** [MIT](LICENSE). Third-party components retain their own licenses.
-
