@@ -16,7 +16,7 @@
 
 ### 🐧 Linux 原生预览版
 
-独立的 Linux 原生客户端正在开发中。目前预览版包含计算器和本地笔记，尚未具备 Windows 版的全部功能，也还没有可直接下载的 Linux 安装包。[Linux 源码与构建说明](linux/README.md)。
+独立的 Linux 原生客户端正在开发中。目前预览版包含计算器、本地笔记、需手动开启且仅暂存于内存的剪贴板历史，以及文本翻译；尚未具备 Windows 版的全部功能，也还没有可直接下载的 Linux 安装包。[Linux 源码与构建说明](linux/README.md)。
 
 **语言：** [English](README.md) · [Русский](README.ru.md) · [Қазақша](README.kk.md)
 

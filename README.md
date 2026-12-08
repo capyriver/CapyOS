@@ -16,7 +16,7 @@
 
 ### 🐧 Linux native preview
 
-A separate native Linux client is in development. Its current source preview includes a calculator and local notes; it is **not yet feature-complete** and there is no one-click Linux release binary yet. [Linux source and build notes](linux/README.md).
+A separate native Linux client is in development. Its current source preview includes a calculator, local notes, opt-in temporary clipboard history, and translation; it is **not yet feature-complete** and there is no one-click Linux release binary yet. [Linux source and build notes](linux/README.md).
 
 <p><img src="assets/readme/capy-globe.svg" width="22" height="22" alt="" /> <strong>Language:</strong> <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.kk.md">Қазақша</a></p>
 
