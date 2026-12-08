@@ -2,16 +2,16 @@
 
 This is a native Linux app; it does not run the Windows executable through Wine.
 The current preview contains a local calculator, notes stored under the user's
-XDG data directory, translation sent directly to Google Translate, and optional
-in-memory clipboard history. It does not yet have feature parity with the
-Windows edition.
+XDG data directory, translation sent directly to Google Translate, optional
+in-memory clipboard history, and MPRIS media controls. It does not yet have
+feature parity with the Windows edition.
 
 ## Build
 
 Install stable Rust and the Linux development libraries, then run:
 
 ```sh
-sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libssl-dev pkg-config
+sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libssl-dev libdbus-1-dev pkg-config
 cargo build --manifest-path linux/Cargo.toml --release
 ./linux/target/release/capyos-linux
 ```
@@ -29,4 +29,5 @@ AppImage or Flatpak.
 | Notes | Implemented; stored locally |
 | Translation | Implemented; sends text directly to Google Translate |
 | Clipboard history | Optional; text only, not saved to disk, cleared on exit |
-| Media controls, screen recording, live wallpapers, global shortcut | Not ported yet |
+| Media controls | MPRIS over the desktop D-Bus session |
+| Screen recording, live wallpapers, global shortcut | Not ported yet |

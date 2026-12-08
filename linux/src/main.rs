@@ -18,6 +18,7 @@ enum Page {
     Home,
     Translate,
     Clipboard,
+    Media,
     Calculator,
     Notes,
 }
@@ -34,6 +35,9 @@ struct CapyLinux {
     clipboard_enabled: bool,
     clipboard_history: Vec<String>,
     clipboard_next_poll: Instant,
+    media_tx: Sender<MediaCommand>,
+    media_rx: Receiver<MediaSnapshot>,
+    media: MediaSnapshot,
     expression: String,
     calc_result: String,
     notes: String,
@@ -43,6 +47,7 @@ struct CapyLinux {
 impl CapyLinux {
     fn new() -> Self {
         let (translate_tx, translate_rx) = mpsc::channel();
+        let (media_tx, media_rx) = create_media_worker();
         let notes = state_path()
             .and_then(|path| fs::read(path).ok())
             .and_then(|bytes| serde_json::from_slice::<SavedState>(&bytes).ok())
@@ -60,6 +65,9 @@ impl CapyLinux {
             clipboard_enabled: false,
             clipboard_history: Vec::new(),
             clipboard_next_poll: Instant::now(),
+            media_tx,
+            media_rx,
+            media: MediaSnapshot::default(),
             expression: String::new(),
             calc_result: String::new(),
             notes,
@@ -95,6 +103,7 @@ impl CapyLinux {
             (Page::Home, "⌂  Home"),
             (Page::Translate, "文  Translate"),
             (Page::Clipboard, "▣  Clipboard"),
+            (Page::Media, "♫  Media"),
             (Page::Calculator, "＋  Calculator"),
             (Page::Notes, "▤  Notes"),
         ] {
@@ -117,6 +126,7 @@ impl CapyLinux {
             feature_card(ui, "Notes", "Private notes stored on this device");
             feature_card(ui, "Translate", "Translate text on demand");
             feature_card(ui, "Clipboard", "Opt-in, temporary text history");
+            feature_card(ui, "Media", "Control MPRIS players");
         });
         ui.add_space(20.0);
         ui.label(egui::RichText::new("Linux support status").strong());
@@ -300,6 +310,39 @@ impl CapyLinux {
             self.save_notes();
         }
     }
+
+    fn media_page(&mut self, ui: &mut egui::Ui) {
+        while let Ok(snapshot) = self.media_rx.try_recv() {
+            self.media = snapshot;
+        }
+        ui.heading("Media controls");
+        ui.label("Controls work with MPRIS-compatible players on your desktop D-Bus session.");
+        ui.add_space(12.0);
+        ui.label(egui::RichText::new(&self.media.title).size(22.0).strong());
+        ui.label(&self.media.artist);
+        ui.label(format!("{} · {}", self.media.player, self.media.playback));
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            if ui.button("⏮ Previous").clicked() {
+                let _ = self.media_tx.send(MediaCommand::Previous);
+            }
+            if ui.button("⏯ Play / pause").clicked() {
+                let _ = self.media_tx.send(MediaCommand::PlayPause);
+            }
+            if ui.button("⏭ Next").clicked() {
+                let _ = self.media_tx.send(MediaCommand::Next);
+            }
+            if ui.button("Refresh").clicked() {
+                let _ = self.media_tx.send(MediaCommand::Refresh);
+            }
+        });
+        if !self.media.error.is_empty() {
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(&self.media.error).small().weak());
+        }
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs(1));
+    }
 }
 
 impl eframe::App for CapyLinux {
@@ -316,6 +359,7 @@ impl eframe::App for CapyLinux {
                 Page::Home => self.home(ui),
                 Page::Translate => self.translate(ui),
                 Page::Clipboard => self.clipboard_page(ui),
+                Page::Media => self.media_page(ui),
                 Page::Calculator => self.calculator(ui),
                 Page::Notes => self.notes(ui),
             });
@@ -333,6 +377,108 @@ fn feature_card(ui: &mut egui::Ui, title: &str, description: &str) {
 
 fn state_path() -> Option<PathBuf> {
     dirs::data_dir().map(|directory| directory.join("capyos").join("state.json"))
+}
+
+#[derive(Clone, Copy)]
+enum MediaCommand {
+    PlayPause,
+    Previous,
+    Next,
+    Refresh,
+}
+
+#[derive(Clone, Default)]
+struct MediaSnapshot {
+    title: String,
+    artist: String,
+    player: String,
+    playback: String,
+    error: String,
+}
+
+fn create_media_worker() -> (Sender<MediaCommand>, Receiver<MediaSnapshot>) {
+    let (commands_tx, commands_rx) = mpsc::channel();
+    let (events_tx, events_rx) = mpsc::channel();
+    #[cfg(target_os = "linux")]
+    thread::spawn(move || media_worker(commands_rx, events_tx));
+    #[cfg(not(target_os = "linux"))]
+    {
+        drop(commands_rx);
+        drop(events_tx);
+    }
+    (commands_tx, events_rx)
+}
+
+#[cfg(target_os = "linux")]
+fn media_worker(commands: Receiver<MediaCommand>, events: Sender<MediaSnapshot>) {
+    loop {
+        match commands.recv_timeout(std::time::Duration::from_secs(1)) {
+            Ok(command) => {
+                if !matches!(command, MediaCommand::Refresh) {
+                    if let Ok(mut finder) = mpris::PlayerFinder::new() {
+                        finder.set_player_timeout_ms(1_000);
+                        if let Ok(player) = finder.find_active() {
+                            let result = match command {
+                                MediaCommand::PlayPause => player.play_pause(),
+                                MediaCommand::Previous => player.previous(),
+                                MediaCommand::Next => player.next(),
+                                MediaCommand::Refresh => Ok(()),
+                            };
+                            if let Err(error) = result {
+                                let _ = events.send(MediaSnapshot {
+                                    error: format!("Media control failed: {error}"),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if events.send(query_media()).is_err() {
+            return;
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn query_media() -> MediaSnapshot {
+    let Ok(mut finder) = mpris::PlayerFinder::new() else {
+        return MediaSnapshot {
+            error: String::from("Desktop D-Bus unavailable."),
+            ..Default::default()
+        };
+    };
+    finder.set_player_timeout_ms(1_000);
+    let Ok(player) = finder.find_active() else {
+        return MediaSnapshot {
+            error: String::from("No MPRIS player found. Start a compatible player and refresh."),
+            ..Default::default()
+        };
+    };
+    let metadata = player.get_metadata().ok();
+    MediaSnapshot {
+        title: metadata
+            .as_ref()
+            .and_then(|metadata| metadata.title())
+            .unwrap_or("Nothing playing")
+            .to_owned(),
+        artist: metadata
+            .as_ref()
+            .and_then(|metadata| metadata.artists())
+            .map(|artists| artists.join(", "))
+            .unwrap_or_default(),
+        player: player
+            .identity()
+            .unwrap_or_else(|_| String::from("Media player")),
+        playback: player
+            .get_playback_status()
+            .map(|status| format!("{status:?}"))
+            .unwrap_or_default(),
+        error: String::new(),
+    }
 }
 
 fn request_translation(source: &str, target: &str) -> Result<String, String> {
