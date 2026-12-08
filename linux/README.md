@@ -1,8 +1,9 @@
 # CapyOS for Linux — native preview
 
 This is a native Linux app; it does not run the Windows executable through Wine.
-The current preview contains a local calculator and notes stored under the user's
-XDG data directory. It does not yet have feature parity with the Windows edition.
+The current preview contains a local calculator, notes stored under the user's
+XDG data directory, and translation sent directly to Google Translate. It does
+not yet have feature parity with the Windows edition.
 
 ## Build
 
@@ -25,4 +26,5 @@ AppImage or Flatpak.
 | Native desktop window | Implemented |
 | Calculator | Implemented; calculations stay local |
 | Notes | Implemented; stored locally |
-| Media controls, translation, clipboard history, screen recording, live wallpapers, global shortcut | Not ported yet |
+| Translation | Implemented; sends text directly to Google Translate |
+| Media controls, clipboard history, screen recording, live wallpapers, global shortcut | Not ported yet |

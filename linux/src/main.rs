@@ -1,6 +1,11 @@
 use eframe::egui;
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::mpsc::{self, Receiver, Sender},
+    thread,
+};
 
 #[derive(Default, Serialize, Deserialize)]
 struct SavedState {
@@ -10,12 +15,19 @@ struct SavedState {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Home,
+    Translate,
     Calculator,
     Notes,
 }
 
 struct CapyLinux {
     page: Page,
+    source_text: String,
+    translated_text: String,
+    target_lang: String,
+    translate_status: String,
+    translate_tx: Sender<Result<String, String>>,
+    translate_rx: Receiver<Result<String, String>>,
     expression: String,
     calc_result: String,
     notes: String,
@@ -24,6 +36,7 @@ struct CapyLinux {
 
 impl CapyLinux {
     fn new() -> Self {
+        let (translate_tx, translate_rx) = mpsc::channel();
         let notes = state_path()
             .and_then(|path| fs::read(path).ok())
             .and_then(|bytes| serde_json::from_slice::<SavedState>(&bytes).ok())
@@ -31,6 +44,12 @@ impl CapyLinux {
             .unwrap_or_default();
         Self {
             page: Page::Home,
+            source_text: String::new(),
+            translated_text: String::new(),
+            target_lang: String::from("en"),
+            translate_status: String::new(),
+            translate_tx,
+            translate_rx,
             expression: String::new(),
             calc_result: String::new(),
             notes,
@@ -64,6 +83,7 @@ impl CapyLinux {
         ui.add_space(22.0);
         for (page, label) in [
             (Page::Home, "⌂  Home"),
+            (Page::Translate, "文  Translate"),
             (Page::Calculator, "＋  Calculator"),
             (Page::Notes, "▤  Notes"),
         ] {
@@ -128,6 +148,64 @@ impl CapyLinux {
         };
     }
 
+    fn translate(&mut self, ui: &mut egui::Ui) {
+        while let Ok(result) = self.translate_rx.try_recv() {
+            self.translate_status = match result {
+                Ok(text) => {
+                    self.translated_text = text;
+                    String::from("Translation complete.")
+                }
+                Err(error) => format!("Translation failed: {error}"),
+            };
+        }
+        ui.heading("Translate");
+        ui.label("Text is sent directly to Google Translate. CapyOS does not store or proxy it.");
+        ui.horizontal(|ui| {
+            ui.label("Translate to");
+            ui.add(egui::TextEdit::singleline(&mut self.target_lang).desired_width(80.0));
+            ui.label("language code, for example en, ru, zh-CN, kk");
+        });
+        ui.add(
+            egui::TextEdit::multiline(&mut self.source_text)
+                .desired_width(f32::INFINITY)
+                .desired_rows(7)
+                .hint_text("Text to translate…"),
+        );
+        if ui
+            .add_enabled(
+                !self.source_text.trim().is_empty()
+                    && self.source_text.chars().count() <= 9_000
+                    && self.translate_status != "Translating…",
+                egui::Button::new("Translate"),
+            )
+            .clicked()
+        {
+            let source = self.source_text.clone();
+            let lang = self.target_lang.trim().to_owned();
+            let tx = self.translate_tx.clone();
+            let ctx = ui.ctx().clone();
+            self.translate_status = String::from("Translating…");
+            thread::spawn(move || {
+                let result = request_translation(&source, &lang);
+                let _ = tx.send(result);
+                ctx.request_repaint();
+            });
+        }
+        if !self.translated_text.is_empty() {
+            ui.add_space(12.0);
+            ui.label(egui::RichText::new(&self.translated_text).size(18.0));
+        }
+        if !self.translate_status.is_empty() {
+            ui.label(egui::RichText::new(&self.translate_status).small().weak());
+        }
+        if self.source_text.chars().count() > 9_000 {
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                "Maximum input length is 9,000 characters.",
+            );
+        }
+    }
+
     fn notes(&mut self, ui: &mut egui::Ui) {
         ui.heading("Notes");
         ui.label("Saved locally in your CapyOS app data folder.");
@@ -156,6 +234,7 @@ impl eframe::App for CapyLinux {
             ui.separator();
             ui.vertical(|ui| match self.page {
                 Page::Home => self.home(ui),
+                Page::Translate => self.translate(ui),
                 Page::Calculator => self.calculator(ui),
                 Page::Notes => self.notes(ui),
             });
@@ -173,6 +252,52 @@ fn feature_card(ui: &mut egui::Ui, title: &str, description: &str) {
 
 fn state_path() -> Option<PathBuf> {
     dirs::data_dir().map(|directory| directory.join("capyos").join("state.json"))
+}
+
+fn request_translation(source: &str, target: &str) -> Result<String, String> {
+    if target.is_empty()
+        || target.len() > 16
+        || !target
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-')
+    {
+        return Err(String::from("use a language code such as en or zh-CN"));
+    }
+    if source.chars().count() > 9_000 {
+        return Err(String::from("maximum input length is 9,000 characters"));
+    }
+    let response = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("CapyOS Linux")
+        .build()
+        .map_err(|error| error.to_string())?
+        .post("https://translate.googleapis.com/translate_a/single")
+        .query(&[
+            ("client", "gtx"),
+            ("sl", "auto"),
+            ("tl", target),
+            ("dt", "t"),
+        ])
+        .form(&[("q", source)])
+        .send()
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map_err(|error| error.to_string())?
+        .json::<serde_json::Value>()
+        .map_err(|error| error.to_string())?;
+    let segments = response
+        .get(0)
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| String::from("unexpected response from Google Translate"))?;
+    let translated = segments
+        .iter()
+        .filter_map(|segment| segment.get(0).and_then(serde_json::Value::as_str))
+        .collect::<String>();
+    if translated.is_empty() {
+        Err(String::from("Google Translate returned no text"))
+    } else {
+        Ok(translated)
+    }
 }
 
 fn main() -> eframe::Result {
